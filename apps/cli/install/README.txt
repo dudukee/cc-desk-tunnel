@@ -9,6 +9,7 @@ ccdt：在自己的终端里使用 CC Desk Tunnel 服务端上的原版 Claude C
   ccdt login          登录服务端（地址和证书指纹默认取自图形客户端）
   cd 你的项目目录
   ccdt                接着这个项目最近的会话；没有就新建
+  ccdt --yolo         打开时绕过权限询问；常开：ccdt config ccdt.yolo on
   ccdt -r             从这个项目的会话里选一个
   ccdt --help         全部命令
 

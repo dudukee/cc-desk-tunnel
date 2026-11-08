@@ -37,7 +37,7 @@ export async function readRemote(service) {
 }
 
 // Every setting with its current value. `waits` are ccdt's own, in seconds, a missing one taking the default.
-export function entries({ waits = {}, compaction, cli, web, here } = {}) {
+export function entries({ waits = {}, yolo = false, compaction, cli, web, here } = {}) {
   const list = waitFields.map(({ step, title, detail }) => ({
     name: `connection.${step}`,
     group: '本机',
@@ -47,6 +47,14 @@ export function entries({ waits = {}, compaction, cli, web, here } = {}) {
     value: waits[step] ?? null,
     fallback: connectionWaits[step],
   }));
+  list.push({
+    name: 'ccdt.yolo',
+    group: '本机',
+    title: 'Yolo 模式',
+    detail: '打开会话时绕过权限询问，等同 claude --dangerously-skip-permissions',
+    kind: 'switch',
+    value: !!yolo,
+  });
   // On Windows: Git Bash is listed whether or not this computer has it, and saved once it does.
   if (here && (here.platform ?? 'win32') === 'win32') {
     const has = (shell) => !!here.shells?.includes(shell);
@@ -214,6 +222,11 @@ export async function save(entry, value, { config, service }) {
   if (scope === 'connection') {
     const { [key]: _left, ...rest } = config.waits;
     config.waits = value === null ? rest : { ...rest, [key]: value };
+    config.save();
+    return;
+  }
+  if (scope === 'ccdt') {
+    config.yolo = value === true;
     config.save();
     return;
   }

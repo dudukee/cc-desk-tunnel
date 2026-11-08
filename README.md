@@ -123,7 +123,7 @@ macOS、Linux（实验性）：
 curl -fsSL https://raw.githubusercontent.com/sun168567/cc-desk-tunnel/main/deploy/install-ccdt.sh | sh
 ```
 
-脚本从发布页下载最新的正式版，按 `SHA256SUMS` 校验后只为当前用户安装，并把 `ccdt` 加入 PATH，不需要管理员权限。装好后运行 `ccdt login` 登录服务端。服务端不是最新版时，先指定与它相同的版本，见[终端客户端](docs/cli.md#安装)。
+脚本从发布页下载最新的正式版，按 `SHA256SUMS` 校验后只为当前用户安装，并把 `ccdt` 加入 PATH，不需要管理员权限。装好后运行 `ccdt login` 登录服务端。绕过权限询问用 `ccdt --yolo`。服务端不是最新版时，先指定与它相同的版本，见[终端客户端](docs/cli.md#安装)。
 
 ### 3. 登录 Claude
 

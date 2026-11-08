@@ -36,7 +36,8 @@ const HELP = `ccdt：在自己的终端里使用 CC Desk Tunnel 服务端上的�
 选项：
   -s                     先选服务端，再做后面的事，如 ccdt -s -r
   --server <名称>        直接指定服务端：图形客户端里的连接名、主机名或地址，写出能区分的一段即可
-不指定时连接上一次连接的服务端。
+  --yolo                 打开会话时绕过权限询问（claude --dangerously-skip-permissions）
+不指定时连接上一次连接的服务端。常开 yolo 用 ccdt config ccdt.yolo on。
 
 用法和本地的 claude 一样：窗口开着它就一直运行，断网会自动接回；退出 Claude Code 或关掉窗口就结束。
 终端里聊的内容会记入这个会话，图形客户端里也能看到。`;
@@ -394,7 +395,7 @@ async function configure(config, values, [name, ...words]) {
   let service;
   let remote = {};
   // This computer's own settings need no service; the others are read from it.
-  if (!name?.startsWith('connection.'))
+  if (!name?.startsWith('connection.') && !name?.startsWith('ccdt.'))
     try {
       // Settings are no reason to log in: without a service only this computer's are shown.
       if (!config.servers.length) throw new Error('还没有登录服务端');
@@ -404,7 +405,7 @@ async function configure(config, values, [name, ...words]) {
       if (name) throw error;
       say(dim(`连不上服务端，只能改本机的设置：${error.message}`));
     }
-  const list = () => entries({ waits: config.waits, ...remote });
+  const list = () => entries({ waits: config.waits, yolo: config.yolo, ...remote });
   try {
     if (name) {
       const entry = list().find((item) => item.name === name);
@@ -568,6 +569,20 @@ async function show(config, values, service, session, fresh) {
     say('这个会话正在图形客户端里运行，这一轮结束后再打开。');
     return 1;
   }
+  if (values.yolo || config.yolo) {
+    const current = service.sessions.get(session.id) ?? session;
+    if (current.permissionMode !== 'bypassPermissions') {
+      if (current.activeRun) {
+        say(notice('这个会话的终端已在运行，关掉后再开才会进入 yolo。'));
+      } else {
+        await service.request({
+          type: 'session.configure',
+          sessionId: session.id,
+          permissionMode: 'bypassPermissions',
+        });
+      }
+    }
+  }
   // While the terminal is shown the service looks for a new release at least hourly, as for a desktop window in use;
   // what it finds is said when the terminal ends.
   const look = () => {
@@ -637,6 +652,7 @@ export async function main(argv) {
         all: { type: 'boolean' },
         check: { type: 'boolean' },
         yes: { type: 'boolean', short: 'y' },
+        yolo: { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
         version: { type: 'boolean', short: 'v' },
       },

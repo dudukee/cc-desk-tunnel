@@ -119,6 +119,7 @@ nginx 的配置步骤、检查方法和常见问题见[用 nginx 反代](nginx.m
 持久数据位于指定 `--data`：
 
 - `home/`：原生 Claude 账号 / 配置 / 上下文、用户安装工具及缓存。
+- `cli/`：可写的官方 Claude Code。镜像里那份由 root 拥有，容器用户写不进去；第一次启动拷到这里，之后官方 `claude update` 和 `manage.sh claude [版本|latest]` 都写这里，重建容器也还在。已打开的 `ccdt` 窗口关掉再开才会用新版本。指定 `CLAUDE_PATH` 时用那份可执行文件，不拷。
 - `state/`：代理 SQLite / WAL、原生工作目录、连接期临时 SSH 配置。
 - `workspace/`：Linux 辅助工作空间。
 - `config/`、`tls/`：服务秘密、模型配置和两套 TLS 身份。
@@ -134,6 +135,8 @@ sudo bash deploy/manage.sh stop
 sudo bash deploy/manage.sh up
 sudo bash deploy/manage.sh restart
 sudo bash deploy/manage.sh upgrade
+sudo bash deploy/manage.sh claude              # 当前官方 CLI 版本
+sudo bash deploy/manage.sh claude latest       # 或指定 2.1.319
 sudo bash deploy/manage.sh backup /secure/backup.tar.gz
 sudo bash deploy/manage.sh uninstall
 ```

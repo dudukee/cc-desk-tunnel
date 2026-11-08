@@ -26,6 +26,12 @@ if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && -f "$STORE/$VERSION/apps/server/
   fi
 fi
 [ ! -x "$PROGRAM/cli/bin/claude" ] || PATH="$PROGRAM/cli/bin:$PATH"
+# A writable copy in the data volume so `claude update` and manage.sh claude survive recreation.
+if [ ! -x /data/cli/bin/claude ] && [ -x /opt/runtime/cli/bin/claude ]; then
+  rm -rf /data/cli
+  cp -a /opt/runtime/cli /data/cli
+fi
+[ ! -x /data/cli/bin/claude ] || PATH="/data/cli/bin:$PATH"
 echo "Starting program $(node -p "require('$PROGRAM/apps/desktop/package.json').version") from $PROGRAM"
 export PROXY_PROGRAM_DIR="$STORE" PROXY_RUNTIME_DIR=/opt/runtime
 exec node --env-file=/data/config/service.env "$PROGRAM/apps/server/src/main.ts"

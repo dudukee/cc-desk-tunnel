@@ -55,6 +55,7 @@ export class Config {
     this.current = typeof value.current === 'string' ? value.current : undefined;
     this.deviceId = typeof value.deviceId === 'string' ? value.deviceId : undefined;
     this.waits = value.waits && typeof value.waits === 'object' ? value.waits : {};
+    this.yolo = value.yolo === true;
   }
   save() {
     writeJson(this.path, {
@@ -62,6 +63,7 @@ export class Config {
       current: this.current,
       deviceId: this.deviceId,
       ...(Object.keys(this.waits).length ? { waits: this.waits } : {}),
+      ...(this.yolo ? { yolo: true } : {}),
     });
   }
   server(url) {

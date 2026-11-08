@@ -88,6 +88,7 @@ ccdt login
 | 命令 | 作用 |
 | --- | --- |
 | `ccdt` | 接着这个项目最近的会话，没有就新建（像 `claude -c`） |
+| `ccdt --yolo` | 打开时绕过权限询问（`claude --dangerously-skip-permissions`）；常开用 `ccdt config ccdt.yolo on` |
 | `ccdt -r` | 从这个项目的会话里选一个，方向键选择（像 `claude -r`）；加 `--all` 从全部会话里选 |
 | `ccdt new [标题]` | 新建会话 |
 | `ccdt sessions [--all]` | 列出这个项目的会话，或全部会话 |
@@ -100,6 +101,18 @@ ccdt login
 | `ccdt --help` · `ccdt --version` | 全部命令 · 版本 |
 
 “这个项目”指当前目录：与图形客户端里项目文件夹相同的路径。进入 Claude Code 之前，`ccdt` 先显示一行项目和会话名。Claude Code 界面顶部显示的是服务端为这个项目建的工作目录（`/data/state/native/<编号>`），这是正常的：项目文件仍在你的电脑上，Claude 经执行通道在那里读写和执行。
+
+## Yolo 模式
+
+打开会话时绕过官方 Claude Code 的权限询问，等同在服务端跑 `claude --dangerously-skip-permissions`。Claude 在这台电脑上执行命令时不再确认。新会话默认仍是原生 `auto`。
+
+```bash
+ccdt --yolo                 # 这一次
+ccdt config ccdt.yolo on    # 以后每次打开都这样
+ccdt config ccdt.yolo off   # 关掉常开
+```
+
+打开终端前，`ccdt` 把该会话改成原生 `bypassPermissions`。已经开着终端的会话改不了，关掉窗口再开才会进入。没有短选项：`-y` 仍是 `ccdt upgrade --yes`。
 
 ## 窗口与连接
 
@@ -115,7 +128,7 @@ ccdt login
 
 | 分组 | 设置 | 保存在 |
 | --- | --- | --- |
-| 本机 | 连接服务器、本机 SSH 服务启动、执行通道就绪的等待时间 | `ccdt` 自己的设置文件，只影响 `ccdt` |
+| 本机 | 连接服务器、本机 SSH 服务启动、执行通道就绪的等待时间、Yolo 模式（`ccdt.yolo`） | `ccdt` 自己的设置文件，只影响 `ccdt` |
 | 服务端 | 缓存过期前自动压缩（开关、空闲时间、上下文大小）、浏览器访问的开关 | 服务端，与图形客户端相同 |
 | Claude Code | 云端 Claude Code 的常用设置，与图形客户端“CLI 设置”的各项相同 | 云端 CLI 的用户设置文件 |
 
@@ -131,6 +144,8 @@ ccdt login
 2. **`ccdt` 自己**：从发布页下载与服务端相同版本的包，按发布页的 `SHA256SUMS` 校验后，用包里的安装脚本装到原来的位置。其他开着的 `ccdt` 窗口不影响安装，关掉重开就是新版本。服务端比 `ccdt` 旧、又没有升级时，`ccdt` 换回服务端的版本，最早到 0.3.9。
 
 下载走 GitHub。需要代理时，设置 `HTTPS_PROXY` 并加上 `NODE_USE_ENV_PROXY=1`。从源码运行的 `ccdt` 只升级服务端，不替换自己。
+
+`ccdt upgrade` 升级本项目的服务端程序和 `ccdt` 自己。服务端上的官方 Claude Code 另用 `manage.sh claude`，见[部署手册](../deploy/README.md#模型与可写空间)。
 
 ## 与图形客户端共用会话
 
@@ -152,6 +167,7 @@ ccdt login
 ## 常见情况
 
 - **第一次在一个项目里打开时，Claude Code 问是否信任工作目录**：这是 Claude Code 自己的对话框，用方向键选“Yes, I trust this folder”再回车；默认选项是退出。每个项目只问一次。
+- **已经开着的窗口没有进入 yolo**：关掉后再用 `ccdt --yolo` 打开，或先开常开再重开窗口。
 - **连不上**：报错会说明原因（凭据、证书指纹、网络、版本）。原因不明时设置 `CCDT_LOG` 再试一次，日志里有每一步。
 - **提示版本不一致**：在终端里选“升级”，或运行 `ccdt upgrade`；0.3.8 及更早的 `ccdt` 要下载同一版本的包，再运行一次安装脚本。
 

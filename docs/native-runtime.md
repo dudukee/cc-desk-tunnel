@@ -4,7 +4,7 @@
 
 ## 本体与外层
 
-本项目按固定版本从官方 npm 安装 `@anthropic-ai/claude-code`（当前 2.1.293）。不改写 CLI、替换内部工具或注入代码；自动与手动审批均交给原生处理。
+本项目在镜像里按固定版本从官方 npm 安装 `@anthropic-ai/claude-code`（当前 2.1.293）。Docker 第一次启动把它拷到数据目录 `/data/cli`，之后可用官方 `claude update` 或 `manage.sh claude` 升级，重建容器也还在；指定 `CLAUDE_PATH` 时用那份可执行文件，不拷。不改写 CLI、替换内部工具或注入代码；自动与手动审批均交给原生处理。
 
 外层采用官方 Agent SDK 0.3.286，指定 `pathToClaudeCodeExecutable`，经官方双向 stream-json / stdio 控制接口传递用户输入、公开事件、审批与取消。SDK 自身使用真实 `CLAUDE_CODE_ENTRYPOINT=sdk-ts`、版本标记与 `--permission-prompt-tool stdio`；这是原生 stdio 请求 / 回复入口，不是 MCP 工具。没有伪装成交互式终端，也没有覆盖官方标记。
 
@@ -67,6 +67,6 @@ Claude Code 原生存储是模型会话上下文的唯一权威，包含原生�
 
 ## 默认审批
 
-新会话默认请求原生 `auto`，CLI 自己判断风险；没有本项目第二套 AI 审批器，也不把 auto 换成 bypassPermissions。GUI 可改为原生 `default` / `plan` / `acceptEdits`，偏好保存在 Linux；`bypassPermissions`（绕过权限，什么都不再询问）只在使用者于“设置 → 常规 → 审批”里允许后才出现在选项里，选中前再确认一次，从不作为默认。实际模式读取 `system.init.permissionMode`；版本 / 模型 / 提供方不支持时显示实际值及原生提示。
+新会话默认请求原生 `auto`，CLI 自己判断风险；没有本项目第二套 AI 审批器，也不把 auto 换成 bypassPermissions。GUI 可改为原生 `default` / `plan` / `acceptEdits`，偏好保存在 Linux；`bypassPermissions`（绕过权限，什么都不再询问）只在使用者于“设置 → 常规 → 审批”里允许后才出现在选项里，选中前再确认一次，从不作为默认。`ccdt --yolo` 或 `ccdt config ccdt.yolo on` 按会话改成这个模式，PTY 启动时带上 `--dangerously-skip-permissions`，见[终端客户端](cli.md#yolo-模式)。实际模式读取 `system.init.permissionMode`；版本 / 模型 / 提供方不支持时显示实际值及原生提示。
 
 `canUseTool` 仍接出原生升级到用户的请求，仅作为必要时人工允许 / 拒绝入口；Claude 的提问（`AskUserQuestion`）走同一入口，界面展示问题与选项，用户的选择按官方结构放进 `updatedInput.answers` 返回，不回答则按拒绝返回；不能因默认 auto 就移除或自动允许所有请求。`auto` 下多数操作不需要人工，但这不是所有命令、模型或提供方都不需要人工的保证。

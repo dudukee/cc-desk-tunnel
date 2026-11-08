@@ -21,6 +21,7 @@ Usage:
   manage.sh restore ABSOLUTE_ARCHIVE_PATH
   manage.sh certificate FULLCHAIN PRIVATE_KEY
   manage.sh renew
+  manage.sh claude [VERSION|latest]       show or install the official Claude Code CLI
 
 Requires Docker Engine + Compose v2+, Bash, OpenSSL, curl, tar.
 Use sudo if your user cannot access Docker. Config defaults to .local/docker.env;
@@ -378,6 +379,20 @@ case "$command" in
     install -m 644 "$1" "$DATA_DIR/state/client/"
     [[ "$(id -u)" != 0 ]] || chown -R 1000:1000 "$DATA_DIR/state/client"
     echo "Installer published. Clients see the upgrade the next time they connect."
+    ;;
+  claude)
+    [[ $# -le 1 ]] || fail "Specify latest, a version X.Y.Z, or nothing to print the current one."
+    if [[ $# = 0 ]]; then
+      dc exec -T proxy bash -c 'PATH=/data/cli/bin:/opt/runtime/cli/bin:$PATH exec claude --version'
+      exit
+    fi
+    [[ "$1" = latest || "$1" =~ ^[0-9]+\.[0-9.]+$ ]] || fail "Specify latest or a version X.Y.Z."
+    pkg="@anthropic-ai/claude-code"
+    [[ "$1" = latest ]] || pkg="$pkg@$1"
+    echo "安装 $pkg 到数据目录 …"
+    dc exec -T proxy bash -c "PATH=/opt/runtime/node/bin:\$PATH npm install --global --prefix /data/cli $pkg"
+    dc exec -T proxy bash -c 'PATH=/data/cli/bin:/opt/runtime/cli/bin:$PATH exec claude --version'
+    echo "已打开的 ccdt 窗口退出后再开才会用新版本。"
     ;;
   token)
     # Every saved client login stops working; the summary prints the new token.

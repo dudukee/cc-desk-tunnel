@@ -8,7 +8,7 @@
 
 `deploy/install.sh` 检查 Docker 与 Compose（缺少时只给出安装命令），单独运行时还会从发布页下载并校验最新的程序包；镜像优先拉取 GitHub 上预构建的同版本镜像 `ghcr.io/sun168567/cc-desk-tunnel:X.Y.Z`（x86_64 与 arm64），拉取不到时在服务器上构建；`deploy/manage.sh` 负责初始化、构建、启动、升级、更换证书与凭据、备份恢复和卸载。`npm run package:server` 生成不含秘密、携带同版本 Web 前端构建的源码包；运行镜像不需要 Electron 或 Vite。也可以只用镜像，配合不含构建步骤的 `deploy/compose.yml` 自行管理。镜像不包含桌面安装包，同版本的 Windows 安装包由服务启动后自己下载到数据目录。
 
-Node.js、Claude Code、Agent SDK 均为固定版本（见 `scripts/install-linux.sh` 与 `package-lock.json`），不声称最新或无漏洞。`scripts/install-linux.sh` 与 `scripts/deploy-linux.mjs` 另提供一条普通用户直接运行的开发调试路径，没有进程监督，不用于生产。
+Node.js 与 Agent SDK 为固定版本（见 `scripts/install-linux.sh` 与 `package-lock.json`）。镜像里的 Claude Code 也按该脚本的固定版本从官方 npm 安装；Docker 第一次启动拷到数据目录后，可用官方 `claude update` 或 `manage.sh claude` 升级。不声称最新或无漏洞。`scripts/install-linux.sh` 与 `scripts/deploy-linux.mjs` 另提供一条普通用户直接运行的开发调试路径，没有进程监督，不用于生产。
 
 ## 端口与协议
 
@@ -42,7 +42,7 @@ Web 首次默认关闭，由桌面设置启用，选择保存在服务端，重�
 
 Compose `unless-stopped`、`tini -g`、30 秒正常停止、日志上限 3 × 10MB；强杀由 Docker 回收容器全部进程。正常代理退出 / 断连仍负责临时隧道与终端回收，服务启动删除失效连接目录。健康检查不调用模型，不代表提供方 / Windows 在线；unhealthy 不自动触发 Docker 重启。
 
-`--data` 默认 root 初始化为 `/srv/cc-desk-tunnel`，持久化原生 home、代理 state / SQLite / WAL、workspace、配置和证书。目录 0700、秘密文件 0600；容器 uid 1000 可写数据，程序与官方运行时由 root 拥有。备份停止服务保持一致，排除临时 SSH identity，结束恢复原运行状态。恢复只允许空的长期数据目录；卸载保留数据与镜像，不卸宿主 Docker，不自动删除上下文。升级先取得新镜像再替换容器，失败时旧容器照常运行；数据迁移在新程序启动时执行，回退要用升级前的备份，换回旧镜像不能保证读得了迁移后的数据。
+`--data` 默认 root 初始化为 `/srv/cc-desk-tunnel`，持久化原生 home、可写的官方 CLI（`cli/`）、代理 state / SQLite / WAL、workspace、配置和证书。目录 0700、秘密文件 0600；容器 uid 1000 可写数据，程序与镜像里的官方运行时由 root 拥有。备份停止服务保持一致，排除临时 SSH identity，结束恢复原运行状态。恢复只允许空的长期数据目录；卸载保留数据与镜像，不卸宿主 Docker，不自动删除上下文。升级先取得新镜像再替换容器，失败时旧容器照常运行；数据迁移在新程序启动时执行，回退要用升级前的备份，换回旧镜像不能保证读得了迁移后的数据。
 
 Web 设置、稳定的服务端设备标识、浏览器会话和 TOTP 密钥存在同一 SQLite 数据库；浏览器会话秘密只存哈希，TOTP 密钥和备份仍应按秘密保存。更换服务凭据并重启服务后，已有浏览器登录失效。
 

@@ -8,6 +8,7 @@
 node apps/cli/bin/ccdt.mjs login      # 地址和证书指纹取自图形客户端；也可以写 login <wss 地址> --fingerprint <指纹>
 cd D:\work\my-project
 node apps/cli/bin/ccdt.mjs            # 接着这个项目最近的会话；没有就新建
+node apps/cli/bin/ccdt.mjs --yolo     # 打开时绕过权限询问；常开：ccdt config ccdt.yolo on
 node apps/cli/bin/ccdt.mjs -r         # 从这个项目的会话里选一个
 ```
 

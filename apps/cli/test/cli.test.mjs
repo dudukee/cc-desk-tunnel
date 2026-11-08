@@ -476,7 +476,10 @@ test('ccdt’s settings: its own waits, the service’s and Claude Code’s with
   await save(named('connection.connect'), 30, { config, service });
   await save(named('connection.connect'), null, { config, service });
   await save(named('connection.ready'), 90, { config, service });
+  await save(named('ccdt.yolo'), true, { config, service });
   assert.deepEqual(JSON.parse(readFileSync(config.path, 'utf8')).waits, { ready: 90 });
+  assert.equal(JSON.parse(readFileSync(config.path, 'utf8')).yolo, true);
+  assert.equal(new Config({ cli: join(root, 'cli'), desktop: join(root, 'desktop') }).yolo, true);
   await save(named('compaction.afterMinutes'), 45, { config, service });
   await save(named('web.enabled'), false, { config, service });
   await save(named('cli.autoCompactEnabled'), null, { config, service });
@@ -490,7 +493,7 @@ test('ccdt’s settings: its own waits, the service’s and Claude Code’s with
     entries({})
       .filter((entry) => entry.kind !== 'pending')
       .map((entry) => entry.name),
-    ['connection.connect', 'connection.ssh', 'connection.ready'],
+    ['connection.connect', 'connection.ssh', 'connection.ready', 'ccdt.yolo'],
   );
 });
 

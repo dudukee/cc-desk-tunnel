@@ -158,6 +158,20 @@ test('a terminal launches the official CLI directly with remote guidance and no 
   };
   assert.equal(mode('default'), 'manual');
   assert.equal(mode('bypassPermissions'), 'bypassPermissions');
+  const yolo = terminalArguments(
+    { executable: 'claude' },
+    { id: 's', projectPath: 'D:\\test', permissionMode: 'bypassPermissions' } as Session,
+    { configPath: '/ssh' },
+    own,
+  );
+  assert.ok(yolo.includes('--dangerously-skip-permissions'));
+  const auto = terminalArguments(
+    { executable: 'claude' },
+    { id: 's', projectPath: 'D:\\test', permissionMode: 'auto' } as Session,
+    { configPath: '/ssh' },
+    own,
+  );
+  assert.ok(!auto.includes('--dangerously-skip-permissions'));
 });
 
 test('a terminal resumes its session or creates it under the session ID, with its own settings', () => {

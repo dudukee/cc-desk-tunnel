@@ -4,6 +4,7 @@ import { createProxyServer } from './server.ts';
 import { rmSync } from 'node:fs';
 import { clearServiceVariables, environmentConfig } from './config.ts';
 import { removeFrpLeftovers } from './legacy.ts';
+import { ensureWritableClaude } from './writable-cli.ts';
 
 const { options, native, port } = environmentConfig(
   process.env,
@@ -11,6 +12,7 @@ const { options, native, port } = environmentConfig(
 );
 const programDir = process.env.PROXY_PROGRAM_DIR;
 if (native) removeFrpLeftovers();
+if (native) ensureWritableClaude(options);
 clearServiceVariables(process.env);
 // What a process that did not get to close left of its connections, the doors of their devices and its terminals.
 if (native)

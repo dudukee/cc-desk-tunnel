@@ -71,6 +71,7 @@ export function terminalArguments(
     session.id,
     '--permission-mode',
     session.permissionMode === 'default' ? 'manual' : session.permissionMode,
+    ...(session.permissionMode === 'bypassPermissions' ? ['--dangerously-skip-permissions'] : []),
     ...(ssh
       ? ['--append-system-prompt', remotePrompt(session.projectPath, session.id, execution)]
       : []),
