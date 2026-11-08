@@ -1,19 +1,23 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createProxyServer } from './server.ts';
 import { rmSync } from 'node:fs';
 import { clearServiceVariables, environmentConfig } from './config.ts';
 import { removeFrpLeftovers } from './legacy.ts';
+import { applyRuntimePin } from './runtime-pin.ts';
 import { ensureWritableClaude } from './writable-cli.ts';
 
+const programRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const { options, native, port } = environmentConfig(
   process.env,
-  fileURLToPath(new URL('../../../.local/sessions', import.meta.url)),
+  join(programRoot, '.local/sessions'),
 );
 const programDir = process.env.PROXY_PROGRAM_DIR;
 if (native) removeFrpLeftovers();
 if (native) ensureWritableClaude(options);
+if (native && (process.env.PROXY_RUNTIME_DIR || process.env.PROXY_PROGRAM_DIR))
+  applyRuntimePin(options, process.env, programRoot);
 clearServiceVariables(process.env);
+const { createProxyServer } = await import('./server.ts');
 // What a process that did not get to close left of its connections, the doors of their devices and its terminals.
 if (native)
   for (const name of ['connections', 'devices', 'terminals'])

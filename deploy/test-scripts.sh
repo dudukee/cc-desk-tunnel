@@ -149,6 +149,15 @@ deployment 1.2.3 old:1
 if manage upgrade > /dev/null 2>&1; then echo 'A tampered archive was accepted.' >&2; exit 1; fi
 grep -q '"version": "1.2.3"' "$DEPLOYED/apps/desktop/package.json"
 
+# runtime pins a matching CLI / SDK pair; mismatched patches are refused.
+deployment 1.2.3
+manage runtime 2.1.319
+grep -q '"cli": "2.1.319"' "$TEMP/data/config/runtime.json"
+grep -q '"sdk": "0.3.319"' "$TEMP/data/config/runtime.json"
+if manage runtime 2.1.319 0.3.286 > /dev/null 2>&1; then echo 'Mismatched runtime pins were accepted.' >&2; exit 1; fi
+manage runtime clear
+test ! -f "$TEMP/data/config/runtime.json"
+
 # The one-line installer, as root on Linux: a first install, then the command it leaves, then an upgrade.
 if [[ "$(uname -s)" != Linux ]]; then
   echo 'PASS: image choice, failures, release upgrade. SKIP: the installer, which needs Linux.'

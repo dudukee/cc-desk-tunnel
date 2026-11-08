@@ -4,9 +4,9 @@
 
 ## 本体与外层
 
-本项目在镜像里按固定版本从官方 npm 安装 `@anthropic-ai/claude-code`（当前 2.1.293）。Docker 第一次启动把它拷到数据目录 `/data/cli`，之后可用官方 `claude update` 或 `manage.sh claude` 升级，重建容器也还在；指定 `CLAUDE_PATH` 时用那份可执行文件，不拷。不改写 CLI、替换内部工具或注入代码；自动与手动审批均交给原生处理。
+本项目在镜像里按固定版本从官方 npm 安装 `@anthropic-ai/claude-code`（当前 2.1.293）。Docker 第一次启动把它拷到数据目录 `/data/cli`，之后可用官方 `claude update`、`manage.sh claude` 或 `manage.sh runtime`（同时钉 Agent SDK）升级，重建容器也还在；指定 `CLAUDE_PATH` 时用那份可执行文件，不拷。不改写 CLI、替换内部工具或注入代码；自动与手动审批均交给原生处理。
 
-外层采用官方 Agent SDK 0.3.286，指定 `pathToClaudeCodeExecutable`，经官方双向 stream-json / stdio 控制接口传递用户输入、公开事件、审批与取消。SDK 自身使用真实 `CLAUDE_CODE_ENTRYPOINT=sdk-ts`、版本标记与 `--permission-prompt-tool stdio`；这是原生 stdio 请求 / 回复入口，不是 MCP 工具。没有伪装成交互式终端，也没有覆盖官方标记。
+外层采用官方 Agent SDK 0.3.286（可用 `manage.sh runtime` 换成与 CLI 补丁号相同的 0.3.x），指定 `pathToClaudeCodeExecutable`，经官方双向 stream-json / stdio 控制接口传递用户输入、公开事件、审批与取消。SDK 自身使用真实 `CLAUDE_CODE_ENTRYPOINT=sdk-ts`、版本标记与 `--permission-prompt-tool stdio`；这是原生 stdio 请求 / 回复入口，不是 MCP 工具。没有伪装成交互式终端，也没有覆盖官方标记。
 
 模型列表来自 CLI 初始化，桌面端不维护型号名单。CLI 按账号和提供方使用官方动态目录或内置目录；SDK 的 `supportedModels()` 返回初始化快照。空闲时“刷新模型列表”启动新的 CLI 读取状态。动态目录可带来新型号，内置目录和能力支持仍随 CLI 版本更新。
 

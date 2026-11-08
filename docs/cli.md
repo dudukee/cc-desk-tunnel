@@ -145,7 +145,7 @@ ccdt config ccdt.yolo off   # 关掉常开
 
 下载走 GitHub。需要代理时，设置 `HTTPS_PROXY` 并加上 `NODE_USE_ENV_PROXY=1`。从源码运行的 `ccdt` 只升级服务端，不替换自己。
 
-`ccdt upgrade` 升级本项目的服务端程序和 `ccdt` 自己。服务端上的官方 Claude Code 另用 `manage.sh claude`，见[部署手册](../deploy/README.md#模型与可写空间)。
+`ccdt upgrade` 升级本项目的服务端程序和 `ccdt` 自己。服务端上的官方 Claude Code 和 Agent SDK 用 `manage.sh runtime` 钉成一对，见[部署手册](../deploy/README.md#模型与可写空间)。
 
 ## 与图形客户端共用会话
 

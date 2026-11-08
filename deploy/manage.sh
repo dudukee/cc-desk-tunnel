@@ -22,6 +22,7 @@ Usage:
   manage.sh certificate FULLCHAIN PRIVATE_KEY
   manage.sh renew
   manage.sh claude [VERSION|latest]       show or install the official Claude Code CLI
+  manage.sh runtime [CLI [SDK]|clear]     pin Claude Code + Agent SDK as a pair (2.1.x → 0.3.x)
 
 Requires Docker Engine + Compose v2+, Bash, OpenSSL, curl, tar.
 Use sudo if your user cannot access Docker. Config defaults to .local/docker.env;
@@ -393,6 +394,54 @@ case "$command" in
     dc exec -T proxy bash -c "PATH=/opt/runtime/node/bin:\$PATH npm install --global --prefix /data/cli $pkg"
     dc exec -T proxy bash -c 'PATH=/data/cli/bin:/opt/runtime/cli/bin:$PATH exec claude --version'
     echo "已打开的 ccdt 窗口退出后再开才会用新版本。"
+    ;;
+  runtime)
+    pin="$DATA_DIR/config/runtime.json"
+    if [[ $# = 0 ]]; then
+      if [[ -f "$pin" ]]; then echo "钉死版本：$(tr -d '\n' < "$pin")"; else echo "未钉死版本，用程序包自带的 CLI 和 SDK。"; fi
+      if running; then
+        dc exec -T proxy bash -c 'PATH=/data/cli/bin:/opt/runtime/cli/bin:$PATH exec claude --version' || true
+      fi
+      exit
+    fi
+    if [[ "$1" = clear ]]; then
+      [[ $# = 1 ]] || fail "runtime clear takes no extra arguments."
+      rm -f -- "$pin"
+      echo "已去掉钉死版本。要回到某一对，再执行 runtime CLI SDK。"
+      exit
+    fi
+    cli="" sdk=""
+    if [[ $# = 1 ]]; then
+      [[ "$1" =~ ^2\.1\.[0-9]+$ ]] || fail "只写一个版本时须是 2.1.X，以便对应 SDK 0.3.X；或写成 runtime CLI SDK。"
+      cli="$1"
+      sdk="0.3.${1##*.}"
+    elif [[ $# = 2 ]]; then
+      [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$2" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Specify versions as X.Y.Z."
+      [[ "${1##*.}" = "${2##*.}" ]] || fail "CLI $1 与 SDK $2 补丁号不一致。"
+      cli="$1"
+      sdk="$2"
+    else
+      fail "Specify CLI, CLI and SDK, or clear."
+    fi
+    printf '{\n  "cli": "%s",\n  "sdk": "%s"\n}\n' "$cli" "$sdk" > "$pin"
+    [[ "$(id -u)" != 0 ]] || chown 1000:1000 "$pin"
+    echo "已钉死 CLI ${cli}、SDK ${sdk}。"
+    if running; then
+      v="$(dc exec -T proxy bash -c 'head -n1 /data/program/current 2>/dev/null' | tr -d '\r')"
+      script=""
+      for candidate in "/data/program/${v}/apps/server/src/runtime-pin.ts" /app/apps/server/src/runtime-pin.ts; do
+        dc exec -T proxy bash -c "test -f $candidate" || continue
+        script="$candidate"
+        break
+      done
+      [[ -n "$script" ]] || fail "当前程序没有 runtime-pin.ts，先升级服务端。"
+      dc exec -T proxy bash -c "set -a; . /data/config/service.env; set +a; PATH=/opt/runtime/node/bin:\$PATH exec node $script"
+      dc restart
+      wait_healthy
+    else
+      echo "服务未运行。启动后会按钉死版本安装。"
+    fi
+    echo "已打开的窗口退出后再开才会用新版本。"
     ;;
   token)
     # Every saved client login stops working; the summary prints the new token.
