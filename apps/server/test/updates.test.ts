@@ -117,8 +117,8 @@ test('the same or an older release, or an unreachable page, offers nothing', asy
 test('the installer of the running version is fetched for clients and checked against the manifest', async (t) => {
   const f = await feed(t, serviceVersion());
   const updates = f.updates();
-  updates.start();
   t.after(() => updates.stop());
+  updates.prepareInstaller();
   const target = join(f.directory, 'client', f.name);
   for (let attempt = 0; attempt < 200; attempt++) {
     try {
@@ -193,7 +193,7 @@ test('an installer download that slows to a halt is continued on new connections
     server.close();
     rmSync(directory, { recursive: true, force: true });
   });
-  updates.start();
+  updates.prepareInstaller();
   const target = join(directory, 'client', name);
   let seen = 0;
   for (let attempt = 0; attempt < 500 && !existsSync(target); attempt++) {
@@ -223,8 +223,8 @@ test('a download whose connections keep delivering nothing is given up, and one 
   const f = await feed(t, serviceVersion());
   f.manifest.files[0].sha256 = '0'.repeat(64);
   const updates = f.updates();
-  updates.start();
   t.after(() => updates.stop());
+  updates.prepareInstaller();
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.deepEqual(readdirSync(join(f.directory, 'client')), []);
 });
@@ -254,17 +254,14 @@ test('starting clears the programs of other versions and unfinished downloads, a
   const updates = f.updates({ runtimeLevel: 1 });
   updates.start();
   t.after(() => updates.stop());
-  // The installer of this version arrives after the clearing, which is how the end of it is told.
-  for (let attempt = 0; !existsSync(join(client, f.name)); attempt++) {
-    assert.ok(attempt < 500, 'the installer did not arrive');
+  for (let attempt = 0; stale.some((path) => existsSync(path)); attempt++) {
+    assert.ok(attempt < 200, 'leftovers were not cleared');
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
-  assert.deepEqual(
-    stale.filter((path) => existsSync(path)),
-    [],
-  );
   assert.deepEqual(
     kept.filter((path) => !existsSync(path)),
     [],
   );
+  assert.equal(existsSync(join(client, f.name)), false);
+  assert.equal(f.requests.length, 0);
 });

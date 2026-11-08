@@ -9,6 +9,7 @@
 - 服务端上的官方 Claude Code 可升级：Docker 第一次启动拷到数据目录，之后 `claude update` 和 `manage.sh claude [版本|latest]` 都能写入；已打开的窗口关掉再开才用新版本。
 - `ccdt --yolo` 打开会话时绕过权限询问；`ccdt config ccdt.yolo on` 以后每次都这样。已经开着的窗口关掉再开才会进入。
 - 服务端可钉死一对官方版本：`manage.sh runtime 2.1.319` 同时装 Claude Code 2.1.319 和 Agent SDK 0.3.319，重建容器也还在。补丁号必须一致。
+- 服务端不再下载 Windows 桌面安装包。程序包仍从上游发布页 [sun168567/cc-desk-tunnel](https://github.com/sun168567/cc-desk-tunnel/releases) 拉取。
 
 ## 0.3.13
 

@@ -7,12 +7,12 @@ Ubuntu amd64 优先；arm64 为实验性支持：镜像构建、部署自测和�
 最省事的方式是一条命令。脚本检查 Docker 等依赖（缺少时给出安装命令，不代为安装），从发布页下载最新的服务端程序包并校验，解压到 `/opt/cc-desk-tunnel`，随后进入下面的交互安装；已有部署时改为询问是否升级。程序目录可用环境变量 `CC_DESK_TUNNEL_DIR` 更改，`CC_DESK_TUNNEL_VERSION=X.Y.Z` 可指定版本（写在 `sudo env` 之后）。
 
 ```sh
-sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/sun168567/cc-desk-tunnel/main/deploy/install.sh)"
+sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/dudukee/cc-desk-tunnel/main/deploy/install.sh)"
 ```
 
 镜像用 GitHub 上预先构建好的 `ghcr.io/sun168567/cc-desk-tunnel:X.Y.Z`，版本与程序包相同，x86_64 和 arm64 用同一个标签，Docker 自动选择。拉取不到时（服务器连不上 ghcr.io，或这个版本发布时还没有镜像），改为在服务器上从程序包构建，首次需要几分钟，期间联网下载系统包、Node.js、Claude Code 和 npm 依赖。想始终在本机构建（例如改过 Dockerfile）时设置 `CC_DESK_TUNNEL_BUILD=1`；只用预构建镜像、拉取不到就停下时设置 `CC_DESK_TUNNEL_BUILD=0`。
 
-镜像不含 Windows 安装包：服务启动后自己下载同版本的安装包，放在数据目录里供客户端升级，下载失败不影响服务。
+镜像不含 Windows 安装包，服务端也不再下载。需要给已连接的旧桌面客户端升级时，用 `manage.sh client` 导入安装包。程序包从上游 [sun168567/cc-desk-tunnel](https://github.com/sun168567/cc-desk-tunnel/releases) 拉取。
 
 以 root 安装后多一个命令 `/usr/local/bin/cc-desk-tunnel`，就是 `deploy/manage.sh` 的快捷方式，下文的 `sudo bash deploy/manage.sh …` 都可以写成 `sudo cc-desk-tunnel …`，在任何目录下运行。卸载时一并删除。
 
@@ -54,7 +54,7 @@ nginx 模式需按示例配置反代 `/client/installer`，客户端自升级才
 
 服务端每 6 小时查询一次项目的 GitHub 发布页；有人在用客户端（图形客户端的窗口开在前台，或 `ccdt` 的终端开着）时，客户端在上一次查询满 1 小时后请服务端再查一次，同时在线的客户端再多也是约每小时一次。客户端连接菜单里的“检查更新”立即查询一次。有新版本时：
 
-- 菜单出现“升级服务端到 x.y.z”：确认后服务端下载程序包并按清单校验、安装依赖、取回同版本的客户端安装包，然后重启，全程几分钟；重启后重新连接，客户端按提示升级自己。运行中的任务、`ccdt` 的终端或账号登录未结束时不能开始升级。
+- 菜单出现“升级服务端到 x.y.z”：确认后服务端下载程序包并按清单校验、安装依赖，然后重启，全程几分钟；重启后重新连接，客户端按提示升级自己。运行中的任务、`ccdt` 的终端或账号登录未结束时不能开始升级。
 - 客户端比服务端新、登录页提示“此客户端较新”时：点登录页的“升级服务端”，服务端同样升级到最新的正式版并重启，然后照常连接。多个连接各连一台服务端时，从其中一台升级客户端后，其余服务端都这样升级。
 - 菜单显示“服务端 x.y.z 需在服务器上升级”：新版本需要更新的镜像（Node.js 或系统组件有变化），在服务器上运行 `sudo cc-desk-tunnel upgrade`；还没有这个命令的旧部署，重新运行上面的一键安装命令，它会识别已有部署并升级。
 
@@ -66,7 +66,7 @@ nginx 模式需按示例配置反代 `/client/installer`，客户端自升级才
 sudo bash deploy/manage.sh release-token /path/token.txt   # 不带参数则移除
 ```
 
-跟踪的仓库可在 `config/service.env` 里用 `PROXY_RELEASE_REPO='所有者/仓库'` 更改，设为 `none` 则不查询也不提供升级。容器没有宿主 Docker 的控制权，替换镜像始终要在宿主上执行。
+跟踪的仓库默认为 `sun168567/cc-desk-tunnel`，可在 `config/service.env` 里用 `PROXY_RELEASE_REPO='所有者/仓库'` 更改，设为 `none` 则不查询也不提供升级。容器没有宿主 Docker 的控制权，替换镜像始终要在宿主上执行。
 
 同时进行的运行和终端有上限，默认按服务器内存估算（每个约占 300 MB，1 GB 内存的服务器是 2 个）。要改就在 `config/service.env` 里加 `PROXY_MAX_RUNS='数量'` 并重启服务。
 

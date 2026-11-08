@@ -90,9 +90,8 @@ export class ServiceUpdates {
     first.unref();
     this.timer = setInterval(() => void this.check(), 6 * 3600_000);
     this.timer.unref();
-    // Clients need the installer of this version. It is fetched beside the running service, never as a step
-    // of an upgrade: the service is useful without it, and a client can also get it from the release page.
-    void this.tidy().then(() => this.prepareInstaller());
+    // Incomplete downloads and leftover programs go. The Windows installer is not fetched.
+    void this.tidy();
   }
   // Removes what earlier upgrades left behind, now that this program has started: the programs of other
   // versions, which nothing starts any more, and downloads that never finished. Nothing else is touched.
@@ -116,7 +115,7 @@ export class ServiceUpdates {
     clearTimeout(this.retry);
   }
   // Fetches the installer of this version unless it is here or already on its way; tried again later after a
-  // failure. Called at start and whenever a client of another version signs in.
+  // failure. The service no longer calls this; tests still cover the download path.
   prepareInstaller() {
     if (this.fetching || this.stopped) return;
     clearTimeout(this.retry);
