@@ -96,3 +96,40 @@ jobs:
           path: artifacts/server/*.tar.gz
           if-no-files-found: error
           retention-days: 3
+  # Overwrites vX.Y.Z on this repo so curl | bash can use releases/latest.
+  release:
+    needs: [cli-windows, cli-posix, server]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '{server,cli-*}'
+          merge-multiple: true
+          path: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./apps/desktop/package.json').version")"
+          tag="v$version"
+          mkdir -p release
+          mv dist/*.tar.gz dist/*.zip release/
+          cp deploy/install.sh deploy/install-ccdt.sh deploy/install-ccdt.ps1 release/
+          (cd release && sha256sum -- * > SHA256SUMS)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release delete "$tag" --yes
+          fi
+          gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" >/dev/null 2>&1 || true
+          gh release create "$tag" --target "$GITHUB_SHA" --latest --title "ccdt + server $version" --notes-file - release/* <<EOF
+          个人 fork：ccdt 与服务端 ${version}，不含桌面安装包。
+
+          安装服务端：
+          sudo bash -c "\$(curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.sh)"
+
+          安装 ccdt：
+          curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install-ccdt.sh | sh
+          EOF

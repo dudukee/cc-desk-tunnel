@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs or upgrades the CC Desk Tunnel service on this machine. It can be run on its own,
-#   sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/dudukee/cc-desk-tunnel/main/deploy/install.sh)"
+#   sudo bash -c "$(curl -fsSL https://github.com/dudukee/cc-desk-tunnel/releases/latest/download/install.sh)"
 # in which case it fetches the newest release from GitHub (CC_DESK_TUNNEL_VERSION=X.Y.Z picks another), or from an
 # unpacked server archive, which it then uses. The service runs the prebuilt image of that version where there is
 # one, and builds it here where there is not (see manage.sh).
@@ -8,7 +8,7 @@
 # the firewall, nginx and SSH alone. Its one addition to the host is the command `cc-desk-tunnel`.
 set -euo pipefail
 
-REPO="${CC_DESK_TUNNEL_REPO:-sun168567/cc-desk-tunnel}"
+REPO="${CC_DESK_TUNNEL_REPO:-dudukee/cc-desk-tunnel}"
 TARGET="${CC_DESK_TUNNEL_DIR:-/opt/cc-desk-tunnel}"
 TEMP=''
 trap '[[ -z "$TEMP" ]] || rm -rf -- "$TEMP"' EXIT
@@ -112,7 +112,7 @@ NOTICE
 
   bash "$root/deploy/manage.sh" "$@"
   if [[ "$1" = setup ]]; then
-    echo "Windows 客户端安装包：https://github.com/$REPO/releases/latest"
+    echo "ccdt：curl -fsSL https://github.com/$REPO/releases/latest/download/install-ccdt.sh | sh"
   else
     echo "下一步：按需编辑 provider 配置，然后执行 sudo cc-desk-tunnel up。"
     echo "日常管理：sudo cc-desk-tunnel status | logs | upgrade | help"

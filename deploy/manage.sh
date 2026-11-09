@@ -28,7 +28,7 @@ Requires Docker Engine + Compose v2+, Bash, OpenSSL, curl, tar.
 Use sudo if your user cannot access Docker. Config defaults to .local/docker.env;
 set PROXY_DEPLOY_CONFIG to manage a different isolated installation.
 Set PROXY_COMPOSE_FILE when managing an image-only standalone compose.yml.
-The image is the prebuilt one of this program's version (ghcr.io/sun168567/cc-desk-tunnel:X.Y.Z), built here
+The image is the prebuilt one of this program's version (ghcr.io/dudukee/cc-desk-tunnel:X.Y.Z), built here
 when it cannot be pulled. CC_DESK_TUNNEL_BUILD=1 always builds here, CC_DESK_TUNNEL_BUILD=0 never does.
 upgrade fetches the newest release; CC_DESK_TUNNEL_VERSION=X.Y.Z picks another.
 After an install with sudo, `sudo cc-desk-tunnel COMMAND` runs this script from anywhere.
@@ -108,7 +108,7 @@ pull_image() {
   local version image
   version="$(version_of)"
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "No program version in $ROOT/apps/desktop/package.json."
-  image="${CC_DESK_TUNNEL_IMAGE:-ghcr.io/sun168567/cc-desk-tunnel}:$version"
+  image="${CC_DESK_TUNNEL_IMAGE:-ghcr.io/dudukee/cc-desk-tunnel}:$version"
   echo "拉取镜像 $image …"
   docker pull "$image" || return
   # Only a pulled image is configured: a failed pull leaves the deployment as it was.
@@ -128,7 +128,7 @@ prepare_image() {
 }
 # The newest release's server archive (or CC_DESK_TUNNEL_VERSION's), checked against its SHA256SUMS.
 fetch_release() {
-  local releases=https://github.com/sun168567/cc-desk-tunnel/releases name version current
+  local releases=https://github.com/dudukee/cc-desk-tunnel/releases name version current
   local listed="$releases/latest/download"
   if [[ -n "${CC_DESK_TUNNEL_VERSION:-}" ]]; then
     [[ "$CC_DESK_TUNNEL_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "CC_DESK_TUNNEL_VERSION must be X.Y.Z."
@@ -366,7 +366,7 @@ case "$command" in
     if grep -q '^FRPS_PORT=' "$CONFIG"; then sed -i '/^FRPS_PORT=/d' "$CONFIG"; fi
     dc up -d --no-build; wait_healthy
     # Each image is a few gigabytes. The one replaced goes, if it is one of this project's that can be had again.
-    if [[ "$previous" != "$PROXY_IMAGE" && "$previous" =~ ^(ghcr\.io/sun168567/cc-desk-tunnel:.+|cc-desk-tunnel:local)$ ]] \
+    if [[ "$previous" != "$PROXY_IMAGE" && "$previous" =~ ^(ghcr\.io/dudukee/cc-desk-tunnel:.+|cc-desk-tunnel:local)$ ]] \
       && [[ "$(docker image inspect -f '{{.Id}}' "$previous" 2>/dev/null)" != "$(docker image inspect -f '{{.Id}}' "$PROXY_IMAGE")" ]] \
       && docker image rm "$previous" >/dev/null 2>&1; then
       echo "已删除替换下来的镜像 ${previous}。"

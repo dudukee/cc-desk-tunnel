@@ -7,12 +7,12 @@ Ubuntu amd64 优先；arm64 为实验性支持：镜像构建、部署自测和�
 最省事的方式是一条命令。脚本检查 Docker 等依赖（缺少时给出安装命令，不代为安装），从发布页下载最新的服务端程序包并校验，解压到 `/opt/cc-desk-tunnel`，随后进入下面的交互安装；已有部署时改为询问是否升级。程序目录可用环境变量 `CC_DESK_TUNNEL_DIR` 更改，`CC_DESK_TUNNEL_VERSION=X.Y.Z` 可指定版本（写在 `sudo env` 之后）。
 
 ```sh
-sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/dudukee/cc-desk-tunnel/main/deploy/install.sh)"
+sudo bash -c "$(curl -fsSL https://github.com/dudukee/cc-desk-tunnel/releases/latest/download/install.sh)"
 ```
 
-镜像用 GitHub 上预先构建好的 `ghcr.io/sun168567/cc-desk-tunnel:X.Y.Z`，版本与程序包相同，x86_64 和 arm64 用同一个标签，Docker 自动选择。拉取不到时（服务器连不上 ghcr.io，或这个版本发布时还没有镜像），改为在服务器上从程序包构建，首次需要几分钟，期间联网下载系统包、Node.js、Claude Code 和 npm 依赖。想始终在本机构建（例如改过 Dockerfile）时设置 `CC_DESK_TUNNEL_BUILD=1`；只用预构建镜像、拉取不到就停下时设置 `CC_DESK_TUNNEL_BUILD=0`。
+镜像默认 `ghcr.io/dudukee/cc-desk-tunnel:X.Y.Z`；这份 fork 不推 GHCR，安装时拉取失败会在本机构建，首次需要几分钟。想始终构建时设置 `CC_DESK_TUNNEL_BUILD=1`；只拉镜像、拉不到就停下时设置 `CC_DESK_TUNNEL_BUILD=0`。
 
-镜像不含 Windows 安装包，服务端也不再下载。需要给已连接的旧桌面客户端升级时，用 `manage.sh client` 导入安装包。程序包从上游 [sun168567/cc-desk-tunnel](https://github.com/sun168567/cc-desk-tunnel/releases) 拉取。
+镜像不含 Windows 安装包，服务端也不再下载。程序包和 ccdt 来自本仓库 GitHub Release。
 
 以 root 安装后多一个命令 `/usr/local/bin/cc-desk-tunnel`，就是 `deploy/manage.sh` 的快捷方式，下文的 `sudo bash deploy/manage.sh …` 都可以写成 `sudo cc-desk-tunnel …`，在任何目录下运行。卸载时一并删除。
 
