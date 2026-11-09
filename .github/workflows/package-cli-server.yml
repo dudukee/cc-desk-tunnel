@@ -1,0 +1,98 @@
+# ccdt packages and the server archive only. The Electron desktop installers stay in package.yml.
+name: package-cli-server
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'dev/**']
+permissions:
+  contents: read
+concurrency:
+  group: package-cli-server-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  cli-windows:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/cache@v6
+        with:
+          path: |
+            .tools
+            apps/desktop/vendor
+          key: cli-windows-${{ hashFiles('package-lock.json', 'scripts/prepare-windows.ps1') }}
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - run: npm run prepare:windows:package || (sleep 60 && npm run prepare:windows:package)
+        shell: bash
+      - run: npm run package:cli
+        shell: bash
+      - run: |
+          $folder = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\ccdt"
+          tar -xf (Get-Item artifacts/cli/*.zip).FullName -C $folder
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$folder\ccdt\install.ps1"
+          if ($LASTEXITCODE) { throw 'The install script failed.' }
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + $env:Path
+          ccdt --version
+          if ($LASTEXITCODE) { throw 'The installed ccdt did not start.' }
+        shell: pwsh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-windows-x64
+          path: artifacts/cli/*.zip
+          if-no-files-found: error
+          retention-days: 3
+  cli-posix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, name: cli-macos-arm64 }
+          - { runner: macos-15-intel, name: cli-macos-x64 }
+          - { runner: ubuntu-24.04, name: cli-linux-x64 }
+          - { runner: ubuntu-24.04-arm, name: cli-linux-arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - run: npm run package:cli && tar -xzf artifacts/cli/*.tar.gz -C "$RUNNER_TEMP" && "$RUNNER_TEMP/ccdt/install.sh" && ~/.local/bin/ccdt --version
+        shell: bash
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: artifacts/cli/*.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci --include=dev --workspace=@cc-desk-tunnel/desktop --workspace=@cc-desk-tunnel/protocol
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - run: |
+          version="$(node -p "require('./apps/desktop/package.json').version")"
+          mkdir -p artifacts/server
+          node scripts/package-server.mjs "artifacts/server/cc-desk-tunnel-server-$version.tar.gz"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: server
+          path: artifacts/server/*.tar.gz
+          if-no-files-found: error
+          retention-days: 3
