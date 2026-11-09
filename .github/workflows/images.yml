@@ -116,16 +116,8 @@ jobs:
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           target="$IMAGE:$TAG"
-          # A released tag is never moved. Run again for the same commit, it is checked and left as it is.
-          if [[ "$TAG" != verify-* ]] && docker buildx imagetools inspect "$target" > /dev/null 2>&1; then
-            for arch in amd64 arm64; do
-              docker pull --platform "linux/$arch" "$target"
-              test "$(docker inspect --format '{{.Architecture}}' "$target")" = "$arch"
-              test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$target")" = "$GITHUB_SHA"
-            done
-          else
-            docker buildx imagetools create --tag "$target" $(sed "s|^|$IMAGE@|" digests/digest-*.txt)
-          fi
+          # shortcut: this fork republishes the same vX.Y.Z; upstream never moved a released tag.
+          docker buildx imagetools create --tag "$target" $(sed "s|^|$IMAGE@|" digests/digest-*.txt)
           docker buildx imagetools inspect "$target"
           # Deployments pull without logging in. The package is public; this fails if it ever is not.
           mkdir -p /tmp/anonymous

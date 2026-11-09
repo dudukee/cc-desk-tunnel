@@ -1,4 +1,4 @@
-# ccdt packages and the server archive only. The Electron desktop installers stay in package.yml.
+# ccdt packages, the server archive, and the GHCR image. The Electron desktop installers stay in package.yml.
 name: package-cli-server
 on:
   workflow_dispatch:
@@ -78,6 +78,8 @@ jobs:
   server:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -86,8 +88,10 @@ jobs:
       - run: npm ci --include=dev --workspace=@cc-desk-tunnel/desktop --workspace=@cc-desk-tunnel/protocol
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: 1
-      - run: |
+      - id: meta
+        run: |
           version="$(node -p "require('./apps/desktop/package.json').version")"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
           mkdir -p artifacts/server
           node scripts/package-server.mjs "artifacts/server/cc-desk-tunnel-server-$version.tar.gz"
       - uses: actions/upload-artifact@v7
@@ -96,9 +100,17 @@ jobs:
           path: artifacts/server/*.tar.gz
           if-no-files-found: error
           retention-days: 3
+  images:
+    needs: [cli-windows, cli-posix, server]
+    uses: ./.github/workflows/images.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      tag: ${{ needs.server.outputs.tag }}
   # Overwrites vX.Y.Z on this repo so curl | bash can use releases/latest.
   release:
-    needs: [cli-windows, cli-posix, server]
+    needs: [cli-windows, cli-posix, server, images]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

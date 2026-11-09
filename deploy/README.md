@@ -10,7 +10,7 @@ Ubuntu amd64 优先；arm64 为实验性支持：镜像构建、部署自测和�
 sudo bash -c "$(curl -fsSL https://github.com/dudukee/cc-desk-tunnel/releases/latest/download/install.sh)"
 ```
 
-镜像默认 `ghcr.io/dudukee/cc-desk-tunnel:X.Y.Z`；这份 fork 不推 GHCR，安装时拉取失败会在本机构建，首次需要几分钟。想始终构建时设置 `CC_DESK_TUNNEL_BUILD=1`；只拉镜像、拉不到就停下时设置 `CC_DESK_TUNNEL_BUILD=0`。
+镜像默认 `ghcr.io/dudukee/cc-desk-tunnel:X.Y.Z`，由 `package-cli-server` 构建并推送。拉取不到时在服务器上从程序包构建。想始终构建时设置 `CC_DESK_TUNNEL_BUILD=1`；只拉镜像、拉不到就停下时设置 `CC_DESK_TUNNEL_BUILD=0`。
 
 镜像不含 Windows 安装包，服务端也不再下载。程序包和 ccdt 来自本仓库 GitHub Release。
 
