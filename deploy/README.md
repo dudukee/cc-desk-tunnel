@@ -119,8 +119,8 @@ nginx 的配置步骤、检查方法和常见问题见[用 nginx 反代](nginx.m
 持久数据位于指定 `--data`：
 
 - `home/`：原生 Claude 账号 / 配置 / 上下文、用户安装工具及缓存。
-- `cli/`：可写的官方 Claude Code。镜像里那份由 root 拥有，容器用户写不进去；第一次启动拷到这里，之后官方 `claude update`、`manage.sh claude` 和 `manage.sh runtime` 都写这里，重建容器也还在。已打开的窗口关掉再开才会用新版本。指定 `CLAUDE_PATH` 时用那份可执行文件，不拷。
-- `config/runtime.json`：可选。钉死的 CLI + Agent SDK 版本对，由 `manage.sh runtime` 写入；服务启动时若对不上就再装。只升 CLI、不升 SDK 会让图形会话和压缩对不上。
+- `cli/`：默认的可写 Claude Code。镜像第一次启动时复制到这里；未设置版本对时，可用 `claude update` 或 `manage.sh claude` 单独升级。指定 `CLAUDE_PATH` 时使用外部 CLI。
+- `runtime/` 与 `config/runtime.json`：`manage.sh runtime` 将 CLI 和 Agent SDK 装到数据目录，校验两者后才写入配置并重启服务。安装失败保留原配置；新版本启动失败会恢复原配置。重建容器后仍可使用，程序从镜像启动也一样。缺失或无效的版本对在启动时跳过，日志会说明原因。指定 `CLAUDE_PATH` 时不能启用版本对。
 - `state/`：代理 SQLite / WAL、原生工作目录、连接期临时 SSH 配置。
 - `workspace/`：Linux 辅助工作空间。
 - `config/`、`tls/`：服务秘密、模型配置和两套 TLS 身份。
@@ -136,11 +136,11 @@ sudo bash deploy/manage.sh stop
 sudo bash deploy/manage.sh up
 sudo bash deploy/manage.sh restart
 sudo bash deploy/manage.sh upgrade
-sudo bash deploy/manage.sh claude              # 当前官方 CLI 版本
-sudo bash deploy/manage.sh claude latest       # 或指定 2.1.319
-sudo bash deploy/manage.sh runtime 2.1.319     # 钉死 CLI 2.1.319 + SDK 0.3.319
-sudo bash deploy/manage.sh runtime             # 查看钉死版本
-# 换这对之前：备份，本机 typecheck / test，再用真实账号走一遍新建、接续、压缩。
+sudo bash deploy/manage.sh claude              # 查看 CLI 版本
+sudo bash deploy/manage.sh claude latest       # 未设置版本对时，只升 CLI
+sudo bash deploy/manage.sh runtime 2.1.319      # 同时切换 CLI 2.1.319 和 SDK 0.3.319
+sudo bash deploy/manage.sh runtime              # 查看配置的版本对
+sudo bash deploy/manage.sh runtime clear        # 恢复默认 CLI 和程序自带的 SDK
 sudo bash deploy/manage.sh backup /secure/backup.tar.gz
 sudo bash deploy/manage.sh uninstall
 ```

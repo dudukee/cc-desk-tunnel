@@ -84,4 +84,22 @@ assert.equal(readFileSync('/data/home/upgrade-marker', 'utf8'), 'keep-account-da
 assert.equal(readFileSync('/data/workspace/upgrade-marker', 'utf8'), 'keep-workspace');
 JS
 curl -fsS http://127.0.0.1:19874/health
-echo 'PASS: installer-free image, startup migration, stale program overlay, registry pull, failed pull, recreation and restart.'
+
+# An overlay of the same version is ignored, including when the runtime pair is installed.
+docker exec "$after" node -e '
+  const fs = require("node:fs");
+  const version = process.argv[1];
+  const overlay = "/data/program/" + version + "/apps/server/src";
+  fs.mkdirSync(overlay, { recursive: true });
+  fs.writeFileSync(overlay + "/main.ts", "throw new Error(\"Same-version overlay must not run\")");
+  fs.writeFileSync("/data/program/current", version + "\n");
+' "$version"
+manage runtime 2.1.319
+"${dc[@]}" up -d --no-build --force-recreate --wait --wait-timeout 120
+pinned="$("${dc[@]}" ps -q proxy)"
+test "$pinned" != "$after"
+logs="$(docker logs "$pinned" 2>&1)"
+[[ "$logs" == *"Starting program $version from /app"* ]]
+[[ "$logs" == *"使用 Claude Code 2.1.319 和 Agent SDK 0.3.319。"* ]]
+manage runtime clear
+echo 'PASS: installer-free image, startup migration, stale program overlays, registry pull, failed pull, and runtime pin across recreation.'

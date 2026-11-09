@@ -383,6 +383,10 @@ case "$command" in
     ;;
   claude)
     [[ $# -le 1 ]] || fail "Specify latest, a version X.Y.Z, or nothing to print the current one."
+    if [[ -f "$DATA_DIR/config/runtime.json" ]]; then
+      [[ $# = 0 ]] || fail "已设置 runtime pin，请用 runtime 升级整对，或先执行 runtime clear。"
+      exec bash "${BASH_SOURCE[0]}" runtime
+    fi
     if [[ $# = 0 ]]; then
       dc exec -T proxy bash -c 'PATH=/data/cli/bin:/opt/runtime/cli/bin:$PATH exec claude --version'
       exit
@@ -398,16 +402,23 @@ case "$command" in
   runtime)
     pin="$DATA_DIR/config/runtime.json"
     if [[ $# = 0 ]]; then
-      if [[ -f "$pin" ]]; then echo "钉死版本：$(tr -d '\n' < "$pin")"; else echo "未钉死版本，用程序包自带的 CLI 和 SDK。"; fi
-      if running; then
-        dc exec -T proxy bash -c 'PATH=/data/cli/bin:/opt/runtime/cli/bin:$PATH exec claude --version' || true
+      if [[ -f "$pin" ]]; then
+        echo "配置的版本：$(tr -d '\n' < "$pin")"
+      else
+        echo "未设置版本对，使用默认 CLI 和 SDK。"
+        if running; then
+          dc exec -T proxy bash -c 'PATH=/data/cli/bin:/opt/runtime/cli/bin:$PATH exec claude --version' || true
+        fi
       fi
       exit
     fi
     if [[ "$1" = clear ]]; then
       [[ $# = 1 ]] || fail "runtime clear takes no extra arguments."
-      rm -f -- "$pin"
-      echo "已去掉钉死版本。要回到某一对，再执行 runtime CLI SDK。"
+      if [[ -f "$pin" ]]; then
+        rm -f -- "$pin"
+        if running; then dc restart; wait_healthy; fi
+      fi
+      echo "已清除版本对，使用默认 CLI 和 SDK。"
       exit
     fi
     cli="" sdk=""
@@ -423,25 +434,38 @@ case "$command" in
     else
       fail "Specify CLI, CLI and SDK, or clear."
     fi
-    printf '{\n  "cli": "%s",\n  "sdk": "%s"\n}\n' "$cli" "$sdk" > "$pin"
-    [[ "$(id -u)" != 0 ]] || chown 1000:1000 "$pin"
-    echo "已钉死 CLI ${cli}、SDK ${sdk}。"
+    # The installer only needs the image's Node and the data mount. The selected program can stay read-only.
+    install_pair=(node --env-file=/data/config/service.env --input-type=module -e '
+      import { prepareRuntimePair } from "/app/apps/server/src/runtime-pin.ts";
+      if (process.env.CLAUDE_PATH) throw new Error("请先移除 CLAUDE_PATH，再安装版本对。");
+      const [, cli, sdk] = process.argv;
+      await prepareRuntimePair(process.env.PROXY_DATA_DIR ?? "/data/state", { cli, sdk });
+    ' "$cli" "$sdk")
+    was_running=false
     if running; then
-      v="$(dc exec -T proxy bash -c 'head -n1 /data/program/current 2>/dev/null' | tr -d '\r')"
-      script=""
-      for candidate in "/data/program/${v}/apps/server/src/runtime-pin.ts" /app/apps/server/src/runtime-pin.ts; do
-        dc exec -T proxy bash -c "test -f $candidate" || continue
-        script="$candidate"
-        break
-      done
-      [[ -n "$script" ]] || fail "当前程序没有 runtime-pin.ts，先升级服务端。"
-      dc exec -T proxy bash -c "set -a; . /data/config/service.env; set +a; PATH=/opt/runtime/node/bin:\$PATH exec node $script"
+      was_running=true
+      dc exec -T proxy "${install_pair[@]}"
+    else
+      dc run --rm --no-deps -T proxy "${install_pair[@]}"
+    fi
+    # Install and verify both packages before changing the startup configuration.
+    previous=""
+    if [[ -f "$pin" ]]; then
+      previous="$(mktemp "$pin.previous.XXXXXX")"
+      cp -p -- "$pin" "$previous"
+    fi
+    temp="$(mktemp "$pin.XXXXXX")"
+    printf '{\n  "cli": "%s",\n  "sdk": "%s"\n}\n' "$cli" "$sdk" > "$temp"
+    [[ "$(id -u)" != 0 ]] || chown 1000:1000 "$temp"
+    mv -f -- "$temp" "$pin"
+    if $was_running && ! (dc restart && wait_healthy); then
+      if [[ -n "$previous" ]]; then mv -f -- "$previous" "$pin"; else rm -f -- "$pin"; fi
       dc restart
       wait_healthy
-    else
-      echo "服务未运行。启动后会按钉死版本安装。"
+      fail "新版本未能启动，已恢复原运行时配置。"
     fi
-    echo "已打开的窗口退出后再开才会用新版本。"
+    [[ -z "$previous" ]] || rm -f -- "$previous"
+    echo "已设置 CLI ${cli}、SDK ${sdk}。"
     ;;
   token)
     # Every saved client login stops working; the summary prints the new token.

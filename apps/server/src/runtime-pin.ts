@@ -1,18 +1,16 @@
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
-import { accessSync, constants, existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { ServerOptions } from './server.ts';
 
 export type RuntimePin = { cli: string; sdk: string };
 const version = /^\d+\.\d+\.\d+$/;
+const sdkPackage = '@anthropic-ai/claude-agent-sdk';
 
 export function pinFile(dataDir: string) {
   return join(dirname(dataDir), 'config', 'runtime.json');
-}
-
-export function pairFromCli(cli: string): RuntimePin | undefined {
-  const patch = /^2\.1\.(\d+)$/.exec(cli)?.[1];
-  return patch ? { cli, sdk: `0.3.${patch}` } : undefined;
 }
 
 export function assertPair(pin: RuntimePin) {
@@ -37,82 +35,105 @@ export function readPin(dataDir: string): RuntimePin | undefined {
 type Run = (
   command: string,
   args: string[],
-  options: { encoding: 'utf8'; cwd?: string; env?: NodeJS.ProcessEnv; timeout?: number },
-) => Pick<SpawnSyncReturns<string>, 'status' | 'stdout' | 'stderr'>;
+  options: { encoding: 'utf8'; cwd?: string; timeout: number },
+) => Pick<SpawnSyncReturns<string>, 'status' | 'stdout' | 'stderr' | 'error'>;
 
-function installedCli(prefix: string, run: Run) {
-  const bin = join(prefix, 'bin', 'claude');
-  if (!existsSync(bin)) return '';
-  return (run(bin, ['--version'], { encoding: 'utf8' }).stdout ?? '').trim().split(/\s+/)[0] ?? '';
+function pairDir(dataDir: string, pin: RuntimePin) {
+  return join(dirname(dataDir), 'runtime', `${pin.cli}-${pin.sdk}`);
 }
 
-function installedSdk(root: string) {
+function cliBin(root: string) {
+  return join(root, 'node_modules', '.bin', 'claude');
+}
+
+async function loadPair(root: string, pin: RuntimePin, run: Run) {
+  const bin = cliBin(root);
+  const sdk = join(root, 'node_modules', sdkPackage, 'package.json');
+  if (!existsSync(bin) || !existsSync(sdk)) throw new Error('CLI 或 Agent SDK 未安装完整。');
+  const cli = run(bin, ['--version'], { encoding: 'utf8', timeout: 10_000 });
+  if (cli.status !== 0 || cli.stdout.trim().split(/\s+/)[0] !== pin.cli)
+    throw new Error(`Claude Code 版本不是 ${pin.cli}。`);
+  if (JSON.parse(readFileSync(sdk, 'utf8')).version !== pin.sdk)
+    throw new Error(`Agent SDK 版本不是 ${pin.sdk}。`);
+
+  // Resolve the SDK as an ESM import from the installed pair. The program and its other imports stay in place.
+  const parentURL = pathToFileURL(join(root, 'package.json')).href;
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      return nextResolve(specifier, specifier === sdkPackage ? { ...context, parentURL } : context);
+    },
+  });
   try {
-    return JSON.parse(
-      readFileSync(join(root, 'node_modules/@anthropic-ai/claude-agent-sdk/package.json'), 'utf8'),
-    ).version as string;
-  } catch {
-    return '';
+    const sdk = await import(sdkPackage);
+    for (const name of [
+      'query',
+      'deleteSession',
+      'forkSession',
+      'getSessionInfo',
+      'getSessionMessages',
+      'renameSession',
+    ] as const)
+      if (typeof sdk[name] !== 'function') throw new Error(`Agent SDK 缺少 ${name}。`);
+    return hooks;
+  } catch (error) {
+    hooks.deregister();
+    throw error;
   }
 }
 
-function npm(args: string[], cwd: string, env: NodeJS.ProcessEnv, run: Run) {
-  const result = run('npm', args, { cwd, env, encoding: 'utf8', timeout: 900_000 });
-  if (result.status !== 0)
-    throw new Error(result.stderr.trim().split('\n').at(-1) || 'npm install 失败。');
+export async function prepareRuntimePair(dataDir: string, pin: RuntimePin, run: Run = spawnSync) {
+  assertPair(pin);
+  const target = pairDir(dataDir, pin);
+  if (existsSync(target)) {
+    (await loadPair(target, pin, run)).deregister();
+    return;
+  }
+  mkdirSync(dirname(target), { recursive: true });
+  const stage = mkdtempSync(join(dirname(target), '.install-'));
+  try {
+    console.log(`安装 Claude Code ${pin.cli} 和 Agent SDK ${pin.sdk} …`);
+    const result = run(
+      'npm',
+      [
+        'install',
+        '--prefix',
+        stage,
+        '--no-audit',
+        '--no-fund',
+        '--omit=dev',
+        `@anthropic-ai/claude-code@${pin.cli}`,
+        `${sdkPackage}@${pin.sdk}`,
+      ],
+      { cwd: stage, encoding: 'utf8', timeout: 900_000 },
+    );
+    if (result.error) throw result.error;
+    if (result.status !== 0)
+      throw new Error(result.stderr?.trim().split('\n').at(-1) || 'npm install 失败。');
+    (await loadPair(stage, pin, run)).deregister();
+    // Publish only a complete pair. A failed installation leaves both the active pair and its pin untouched.
+    renameSync(stage, target);
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
 }
 
-// Installs the pinned CLI / SDK when they differ. Call before importing the Agent SDK.
-export function applyRuntimePin(
-  options: { dataDir: string; claude?: { executable?: string } },
+// Run before importing the server. Startup never installs packages or activates half a pair.
+export async function applyRuntimePin(
+  { dataDir, claude }: Pick<ServerOptions, 'dataDir' | 'claude'>,
   env: NodeJS.ProcessEnv = process.env,
-  programRoot: string,
   run: Run = spawnSync,
 ) {
-  const pin = readPin(options.dataDir);
-  if (!pin) return;
-  if (!env.CLAUDE_PATH) {
-    const prefix = join(dirname(options.dataDir), 'cli');
-    if (installedCli(prefix, run) !== pin.cli) {
-      console.log(`安装 Claude Code ${pin.cli} …`);
-      mkdirSync(prefix, { recursive: true });
-      npm(
-        ['install', '--global', '--prefix', prefix, `@anthropic-ai/claude-code@${pin.cli}`],
-        prefix,
-        env,
-        run,
-      );
-    }
-    const bin = join(prefix, 'bin', 'claude');
-    if (options.claude && existsSync(bin)) options.claude.executable = bin;
-  }
-  if (installedSdk(programRoot) === pin.sdk) return;
+  if (!claude) return;
   try {
-    accessSync(join(programRoot, 'node_modules'), constants.W_OK);
-  } catch {
-    throw new Error('程序目录不可写，无法安装 Agent SDK（需要数据目录里的 overlay）。');
+    const pin = readPin(dataDir);
+    if (!pin) return;
+    if (env.CLAUDE_PATH) throw new Error('CLAUDE_PATH 已指定外部 CLI。');
+    const root = pairDir(dataDir, pin);
+    await loadPair(root, pin, run);
+    claude.executable = cliBin(root);
+    claude.environment = { ...claude.environment, DISABLE_UPDATES: '1' };
+    console.log(`使用 Claude Code ${pin.cli} 和 Agent SDK ${pin.sdk}。`);
+  } catch (error) {
+    console.warn(`未启用 runtime pin，使用默认运行时：${(error as Error).message}`);
   }
-  console.log(`安装 Agent SDK ${pin.sdk} …`);
-  npm(
-    [
-      'install',
-      '--omit=dev',
-      '--workspace=@cc-desk-tunnel/server',
-      `@anthropic-ai/claude-agent-sdk@${pin.sdk}`,
-    ],
-    programRoot,
-    env,
-    run,
-  );
-}
-
-const invoked = process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
-if (invoked) {
-  const dataDir = process.env.PROXY_DATA_DIR;
-  if (!dataDir) throw new Error('PROXY_DATA_DIR missing');
-  applyRuntimePin(
-    { dataDir, claude: { executable: 'claude' } },
-    process.env,
-    fileURLToPath(new URL('../../../', import.meta.url)),
-  );
 }

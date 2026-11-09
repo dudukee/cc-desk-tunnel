@@ -15,7 +15,7 @@ const programDir = process.env.PROXY_PROGRAM_DIR;
 if (native) removeFrpLeftovers();
 if (native) ensureWritableClaude(options);
 if (native && (process.env.PROXY_RUNTIME_DIR || process.env.PROXY_PROGRAM_DIR))
-  applyRuntimePin(options, process.env, programRoot);
+  await applyRuntimePin(options);
 clearServiceVariables(process.env);
 const { createProxyServer } = await import('./server.ts');
 // What a process that did not get to close left of its connections, the doors of their devices and its terminals.

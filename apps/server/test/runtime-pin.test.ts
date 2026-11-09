@@ -1,62 +1,116 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { applyRuntimePin, assertPair, pairFromCli, pinFile, readPin } from '../src/runtime-pin.ts';
+import { pathToFileURL } from 'node:url';
+import { applyRuntimePin, assertPair, pinFile, prepareRuntimePair } from '../src/runtime-pin.ts';
 
-test('a 2.1 CLI version pairs with the same-patch Agent SDK', () => {
-  assert.deepEqual(pairFromCli('2.1.319'), { cli: '2.1.319', sdk: '0.3.319' });
-  assert.equal(pairFromCli('2.0.1'), undefined);
-  assertPair({ cli: '2.1.319', sdk: '0.3.319' });
-  assert.throws(() => assertPair({ cli: '2.1.319', sdk: '0.3.286' }), /补丁号/);
+const pin = { cli: '2.1.319', sdk: '0.3.319' };
+const installed = (stdout = '') => ({ status: 0, stdout, stderr: '' });
+
+test('a runtime pin must pair versions with the same patch', () => {
+  assertPair(pin);
+  assert.throws(() => assertPair({ ...pin, sdk: '0.3.286' }), /补丁号/);
 });
 
-test('applyRuntimePin installs only what differs, and skips CLAUDE_PATH', (t) => {
+test('a failed install leaves the previous pin and removes its staging directory', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'runtime-pin-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const dataDir = join(root, 'state');
-  const program = join(root, 'program');
-  mkdirSync(dataDir, { recursive: true });
-  mkdirSync(join(root, 'config'), { recursive: true });
-  mkdirSync(join(root, 'cli', 'bin'), { recursive: true });
-  writeFileSync(join(root, 'cli', 'bin', 'claude'), '#!/bin/sh\n');
-  chmodSync(join(root, 'cli', 'bin', 'claude'), 0o755);
-  mkdirSync(join(program, 'node_modules/@anthropic-ai/claude-agent-sdk'), { recursive: true });
-  writeFileSync(
-    join(program, 'node_modules/@anthropic-ai/claude-agent-sdk/package.json'),
-    '{"version":"0.3.286"}\n',
+  const config = pinFile(dataDir);
+  mkdirSync(dirname(config), { recursive: true });
+  const previous = JSON.stringify({ cli: '2.1.293', sdk: '0.3.293' });
+  writeFileSync(config, previous);
+
+  await assert.rejects(
+    prepareRuntimePair(dataDir, pin, () => ({
+      status: 1,
+      stdout: '',
+      stderr: 'package unavailable',
+    })),
+    /package unavailable/,
   );
-  writeFileSync(pinFile(dataDir), '{"cli":"2.1.319","sdk":"0.3.319"}\n');
-  const calls: string[][] = [];
-  const run = (command: string, args: string[]) => {
-    calls.push([command, ...args]);
-    return { status: 0, stdout: command.endsWith('claude') ? '2.1.293\n' : '', stderr: '' };
-  };
-  const options = { dataDir, claude: { executable: 'claude' } };
-  applyRuntimePin(options, {}, program, run);
-  assert.equal(calls.length, 3);
-  assert.equal(calls[0][0].endsWith('claude'), true);
-  assert.deepEqual(calls[1].slice(0, 2), ['npm', 'install']);
-  assert.ok(calls[1].some((arg) => arg.includes('claude-code@2.1.319')));
-  assert.ok(calls[2].some((arg) => arg.includes('claude-agent-sdk@0.3.319')));
-  applyRuntimePin(options, { CLAUDE_PATH: '/custom/claude' }, program, run);
-  assert.equal(calls.filter((call) => call.some((arg) => arg.includes('claude-code@'))).length, 1);
+  assert.equal(readFileSync(config, 'utf8'), previous);
+  assert.deepEqual(readdirSync(join(root, 'runtime')), []);
 });
 
-test('a missing pin file is a no-op', () => {
+test('a stale pin falls back without trying to install packages on startup', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'runtime-pin-'));
-  try {
-    const dataDir = join(root, 'state');
-    mkdirSync(dataDir);
-    let called = false;
-    applyRuntimePin({ dataDir }, {}, root, () => {
-      called = true;
-      return { status: 0, stdout: '', stderr: '' };
-    });
-    assert.equal(called, false);
-    assert.equal(readPin(dataDir), undefined);
-  } finally {
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const options = { dataDir: join(root, 'state'), claude: { executable: 'claude' } };
+  mkdirSync(dirname(pinFile(options.dataDir)), { recursive: true });
+  writeFileSync(pinFile(options.dataDir), JSON.stringify(pin));
+  const run = t.mock.fn(() => installed());
+  const warn = t.mock.method(console, 'warn', () => {});
+
+  await applyRuntimePin(options, {}, run);
+  assert.equal(options.claude.executable, 'claude');
+  assert.equal(run.mock.callCount(), 0);
+  assert.equal(warn.mock.callCount(), 1);
+});
+
+test('a pinned CLI and SDK load from the data volume with a read-only program', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'runtime-pin-'));
+  const program = join(root, 'app');
+  t.after(() => {
+    chmodSync(program, 0o755);
     rmSync(root, { recursive: true, force: true });
-  }
+  });
+  const entry = join(program, 'consumer.mjs');
+  const sdkPackage = '@anthropic-ai/claude-agent-sdk';
+  mkdirSync(program);
+  writeFileSync(entry, `export { query } from '${sdkPackage}';\n`);
+  chmodSync(program, 0o555);
+  const options = { dataDir: join(root, 'data', 'state'), claude: { executable: 'claude' } };
+
+  await prepareRuntimePair(options.dataDir, pin, (command, args, { cwd }) => {
+    if (command !== 'npm') return installed(pin.cli);
+    assert.ok(cwd?.startsWith(join(root, 'data', 'runtime')));
+    assert.ok(args.includes(`@anthropic-ai/claude-code@${pin.cli}`));
+    assert.ok(args.includes(`${sdkPackage}@${pin.sdk}`));
+    const cli = join(cwd!, 'node_modules', '.bin', 'claude');
+    const sdk = join(cwd!, 'node_modules', sdkPackage);
+    mkdirSync(dirname(cli), { recursive: true });
+    mkdirSync(sdk, { recursive: true });
+    writeFileSync(cli, '');
+    writeFileSync(
+      join(sdk, 'package.json'),
+      JSON.stringify({ version: pin.sdk, exports: './sdk.mjs' }),
+    );
+    writeFileSync(
+      join(sdk, 'sdk.mjs'),
+      `
+      export const query = () => '${pin.sdk}';
+      export const deleteSession = query, forkSession = query, getSessionInfo = query,
+        getSessionMessages = query, renameSession = query;
+    `,
+    );
+    return installed();
+  });
+  const config = pinFile(options.dataDir);
+  mkdirSync(dirname(config), { recursive: true });
+  writeFileSync(config, JSON.stringify(pin));
+
+  await applyRuntimePin(options, {}, (command) => {
+    assert.equal(
+      command,
+      join(root, 'data', 'runtime', '2.1.319-0.3.319', 'node_modules', '.bin', 'claude'),
+    );
+    return installed(pin.cli);
+  });
+  assert.equal(
+    options.claude.executable,
+    join(root, 'data', 'runtime', '2.1.319-0.3.319', 'node_modules', '.bin', 'claude'),
+  );
+  const consumer = await import(pathToFileURL(entry).href);
+  assert.equal(consumer.query(), pin.sdk);
 });

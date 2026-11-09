@@ -38,7 +38,11 @@ case "$1 $2" in
 esac
 case " $* " in
   *' build '*) [[ "${FAIL_BUILD:-0}" != 1 ]]; exit ;;
+  *' ps --status running '*) [[ "${STOPPED:-0}" = 1 ]] || echo mock-container ;;
   *' ps '*) echo mock-container ;;
+  *'prepareRuntimePair'*) [[ "${FAIL_RUNTIME:-0}" != 1 ]]; exit ;;
+  *' restart '*)
+    if [[ "${FAIL_RUNTIME_START:-0}" = 1 ]] && [[ "$(grep -c ' restart$' "$MOCK_LOG")" = 1 ]]; then exit 1; fi ;;
 esac
 exit 0
 MOCK
@@ -151,12 +155,25 @@ grep -q '"version": "1.2.3"' "$DEPLOYED/apps/desktop/package.json"
 
 # runtime pins a matching CLI / SDK pair; mismatched patches are refused.
 deployment 1.2.3
+if FAIL_RUNTIME=1 manage runtime 2.1.319 > /dev/null 2>&1; then echo 'A failed runtime install was accepted.' >&2; exit 1; fi
+test ! -f "$TEMP/data/config/runtime.json"
+! grep -q ' restart$' "$MOCK_LOG"
 manage runtime 2.1.319
 grep -q '"cli": "2.1.319"' "$TEMP/data/config/runtime.json"
 grep -q '"sdk": "0.3.319"' "$TEMP/data/config/runtime.json"
 if manage runtime 2.1.319 0.3.286 > /dev/null 2>&1; then echo 'Mismatched runtime pins were accepted.' >&2; exit 1; fi
+: > "$MOCK_LOG"
+if FAIL_RUNTIME_START=1 manage runtime 2.1.320 > /dev/null 2>&1; then echo 'A failed runtime restart was accepted.' >&2; exit 1; fi
+grep -q '"cli": "2.1.319"' "$TEMP/data/config/runtime.json"
+test "$(grep -c ' restart$' "$MOCK_LOG")" = 2
 manage runtime clear
 test ! -f "$TEMP/data/config/runtime.json"
+: > "$MOCK_LOG"
+STOPPED=1 manage runtime 2.1.319
+grep -q ' run --rm --no-deps -T proxy node ' "$MOCK_LOG"
+grep -q '"sdk": "0.3.319"' "$TEMP/data/config/runtime.json"
+! grep -q ' restart$' "$MOCK_LOG"
+STOPPED=1 manage runtime clear
 
 # The one-line installer, as root on Linux: a first install, then the command it leaves, then an upgrade.
 if [[ "$(uname -s)" != Linux ]]; then
