@@ -7,7 +7,7 @@ export function cliPrefix(dataDir: string) {
 }
 
 // The image's CLI is root-owned, so `claude update` cannot write it. Copy once into the data volume
-// and run that copy: auto-update and `manage.sh claude` persist across container recreation.
+// and run that copy: manual upgrades through `manage.sh claude` persist across container recreation.
 export function ensureWritableClaude(options: ServerOptions, env: NodeJS.ProcessEnv = process.env) {
   if (!options.claude) return;
   if (env.CLAUDE_PATH) return;

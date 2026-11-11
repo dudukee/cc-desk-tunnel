@@ -17,6 +17,8 @@ if (native) ensureWritableClaude(options);
 if (native && (process.env.PROXY_RUNTIME_DIR || process.env.PROXY_PROGRAM_DIR))
   await applyRuntimePin(options);
 clearServiceVariables(process.env);
+// 服务启动的 CLI 不自动更新，避免绕过发布版本或用户选定的运行时；手动升级仍由管理命令执行。
+if (native) process.env.DISABLE_AUTOUPDATER = '1';
 const { createProxyServer } = await import('./server.ts');
 // What a process that did not get to close left of its connections, the doors of their devices and its terminals.
 if (native)
