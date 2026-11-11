@@ -112,7 +112,15 @@ jobs:
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           target="$IMAGE:$TAG"
-          # shortcut: this fork republishes the same vX.Y.Z; upstream never moved a released tag.
+          # 已发布版本不再指向另一份镜像，重发必须递增版本。
+          if inspection="$(docker buildx imagetools inspect "$target" 2>&1)"; then
+            echo "Image $target already exists; increment the version instead of replacing it." >&2
+            exit 1
+          elif [[ "$inspection" != *"not found"* && "$inspection" != *"MANIFEST_UNKNOWN"* ]]; then
+            echo "Cannot verify that $target is absent; refusing to publish." >&2
+            echo "$inspection" >&2
+            exit 1
+          fi
           docker buildx imagetools create --tag "$target" $(sed "s|^|$IMAGE@|" digests/digest-*.txt)
           docker buildx imagetools inspect "$target"
           # Deployments pull without logging in. The package is public; this fails if it ever is not.

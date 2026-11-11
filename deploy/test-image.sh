@@ -43,11 +43,12 @@ JS
 }
 sed -i "s|cc-desk-tunnel:local|$IMAGE|" "$PROXY_DEPLOY_CONFIG"
 manage up
+test ! -e "$TEMP/data/cli"
 source "$PROXY_DEPLOY_CONFIG"
 dc=(docker compose --env-file "$PROXY_DEPLOY_CONFIG" -p "$PROJECT_NAME" -f "$ROOT/deploy/compose.yml")
 before="$("${dc[@]}" ps -q proxy)"
 config_hash="$(sha256sum "$PROXY_DEPLOY_CONFIG")"
-if CC_DESK_TUNNEL_IMAGE=127.0.0.1:1/missing CC_DESK_TUNNEL_BUILD=0 manage upgrade >"$TEMP/failed-pull.log" 2>&1; then
+if CC_DESK_TUNNEL_IMAGE=127.0.0.1:1/missing manage upgrade >"$TEMP/failed-pull.log" 2>&1; then
   echo 'A failed pull was accepted.' >&2; exit 1
 fi
 test "$config_hash" = "$(sha256sum "$PROXY_DEPLOY_CONFIG")"
@@ -64,7 +65,7 @@ done
 remote="127.0.0.1:$port/cc-desk-tunnel"
 docker tag "$IMAGE" "$remote:$version"
 docker push "$remote:$version"
-CC_DESK_TUNNEL_IMAGE="$remote" CC_DESK_TUNNEL_BUILD=0 manage upgrade >"$TEMP/upgrade.log" 2>&1
+CC_DESK_TUNNEL_IMAGE="$remote" manage upgrade >"$TEMP/upgrade.log" 2>&1
 after="$("${dc[@]}" ps -q proxy)"
 test "$before" != "$after"
 test "$(docker inspect --format '{{.Config.Image}}' "$after")" = "$remote:$version"
@@ -85,21 +86,26 @@ assert.equal(readFileSync('/data/workspace/upgrade-marker', 'utf8'), 'keep-works
 JS
 curl -fsS http://127.0.0.1:19874/health
 
-# An overlay of the same version is ignored, including when the runtime pair is installed.
+# 数据卷里更高版本的 overlay、旧 CLI 和 runtime pin 都不能替换镜像中的固定版本。
 docker exec "$after" node -e '
   const fs = require("node:fs");
-  const version = process.argv[1];
-  const overlay = "/data/program/" + version + "/apps/server/src";
+  const overlay = "/data/program/99.0.0/apps/server/src";
   fs.mkdirSync(overlay, { recursive: true });
-  fs.writeFileSync(overlay + "/main.ts", "throw new Error(\"Same-version overlay must not run\")");
-  fs.writeFileSync("/data/program/current", version + "\n");
-' "$version"
-manage runtime 2.1.319
+  fs.writeFileSync(overlay + "/main.ts", "throw new Error(\"Overlay must not run\")");
+  fs.writeFileSync("/data/program/current", "99.0.0\n");
+  fs.mkdirSync("/data/cli/bin", { recursive: true });
+  fs.writeFileSync("/data/cli/bin/claude", "#!/bin/sh\nexit 77\n", { mode: 0o755 });
+  fs.writeFileSync("/data/config/runtime.json", JSON.stringify({ cli: "0.0.1", sdk: "0.0.1" }));
+'
 "${dc[@]}" up -d --no-build --force-recreate --wait --wait-timeout 120
-pinned="$("${dc[@]}" ps -q proxy)"
-test "$pinned" != "$after"
-logs="$(docker logs "$pinned" 2>&1)"
+recreated="$("${dc[@]}" ps -q proxy)"
+test "$recreated" != "$after"
+logs="$(docker logs "$recreated" 2>&1)"
 [[ "$logs" == *"Starting program $version from /app"* ]]
-[[ "$logs" == *"使用 Claude Code 2.1.319 和 Agent SDK 0.3.319。"* ]]
-manage runtime clear
-echo 'PASS: installer-free image, startup migration, stale program overlays, registry pull, failed pull, and runtime pin across recreation.'
+docker exec "$recreated" bash -c '
+  test "$(command -v claude)" = /opt/runtime/cli/bin/claude
+  claude --version
+  test -f /data/cli/bin/claude
+  test -f /data/config/runtime.json
+'
+echo 'PASS: installer-free image, startup migration, ignored legacy overlays/CLI/pins, registry pull and failed pull.'

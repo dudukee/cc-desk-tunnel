@@ -12,7 +12,7 @@ Usage:
   manage.sh init --host HOST [--mode fingerprint|certificate|nginx]
     [--data ABSOLUTE_PATH] [--control-port 8787]
     [--cert FULLCHAIN --key PRIVATE_KEY] [--url wss://DOMAIN/ws] [--token SECRET]
-  manage.sh pull|build|up|status|logs|stop|restart|uninstall|connection|summary
+  manage.sh pull|up|status|logs|stop|restart|uninstall|connection|summary
   manage.sh upgrade [--from SERVER_ARCHIVE]   install the newest release (or the archive) and replace the container
   manage.sh client INSTALLER_EXE              offer a Windows installer to connected clients
   manage.sh token [SECRET]                    replace the service token (random when omitted) and restart
@@ -21,15 +21,13 @@ Usage:
   manage.sh restore ABSOLUTE_ARCHIVE_PATH
   manage.sh certificate FULLCHAIN PRIVATE_KEY
   manage.sh renew
-  manage.sh claude [VERSION|latest]       show or install the official Claude Code CLI
-  manage.sh runtime [CLI [SDK]|clear]     pin Claude Code + Agent SDK as a pair (2.1.x → 0.3.x)
 
 Requires Docker Engine + Compose v2+, Bash, OpenSSL, curl, tar.
 Use sudo if your user cannot access Docker. Config defaults to .local/docker.env;
 set PROXY_DEPLOY_CONFIG to manage a different isolated installation.
 Set PROXY_COMPOSE_FILE when managing an image-only standalone compose.yml.
-The image is the prebuilt one of this program's version (ghcr.io/dudukee/cc-desk-tunnel:X.Y.Z), built here
-when it cannot be pulled. CC_DESK_TUNNEL_BUILD=1 always builds here, CC_DESK_TUNNEL_BUILD=0 never does.
+The image is the prebuilt one of this program's version (ghcr.io/dudukee/cc-desk-tunnel:X.Y.Z).
+A failed pull stops deployment; this script never builds images or installs runtime packages.
 upgrade fetches the newest release; CC_DESK_TUNNEL_VERSION=X.Y.Z picks another.
 After an install with sudo, `sudo cc-desk-tunnel COMMAND` runs this script from anywhere.
 Uninstall keeps all data; backup/restore pause the service.
@@ -82,19 +80,6 @@ wait_healthy() {
   done
   fail "Service is not healthy. Run manage.sh logs; credentials are not printed automatically."
 }
-# A release archive brings the Web client built, and the image uses it over any sources beside it: an archive
-# unpacked into a git checkout leaves the checkout's older client sources in place. A checkout that has moved
-# on since drops the unpacked client, so that the image builds the client from the sources again.
-build_image() {
-  local web="$ROOT/apps/server/web/index.html" commit
-  if [[ -f "$web" && -d "$ROOT/.git" ]] && command -v git >/dev/null; then
-    commit="$(git -c safe.directory="$ROOT" -C "$ROOT" log -1 --format=%ct 2>/dev/null || echo 0)"
-    if ((commit > $(stat -c %Y "$web"))); then rm -rf -- "$ROOT/apps/server/web"; fi
-  fi
-  PROXY_IMAGE=cc-desk-tunnel:local docker compose --env-file "$CONFIG" -p "$PROJECT_NAME" \
-    -f "$ROOT/deploy/docker/compose.yaml" build --pull
-  save_image cc-desk-tunnel:local
-}
 version_of() { sed -n 's/^ *"version": "\([0-9.]*\)",\{0,1\}$/\1/p' "$ROOT/apps/desktop/package.json" 2>/dev/null | head -n 1; }
 save_image() {
   local temp
@@ -114,17 +99,27 @@ pull_image() {
   # Only a pulled image is configured: a failed pull leaves the deployment as it was.
   save_image "$image"
 }
-# Where the image cannot be pulled (a version released before there were images, a registry this machine cannot
-# reach, a checkout with changes of its own), it is built here from the program beside this script.
+# 生产部署只拉取已由 CI 验证的镜像；失败时保留旧容器，不在小磁盘服务器上构建。
 prepare_image() {
-  case "${CC_DESK_TUNNEL_BUILD:-}" in
-    1) build_image ;;
-    0) pull_image || fail "Cannot pull the image." ;;
-    *)
-      pull_image && return
-      echo "没有拉取到预构建镜像，改为在本机构建（需要几分钟，期间联网下载系统包和依赖）…"
-      build_image ;;
-  esac
+  pull_image || fail "Cannot pull the image; the current service was not replaced."
+}
+# 只回收刚替换下来的本项目镜像，不清理其他项目的 dangling 镜像或管理员自定义标签。
+remove_previous_image() {
+  local previous="$1" old_id="$2" new_id tags tag
+  [[ "$previous" =~ ^(ghcr\.io/(dudukee|sun168567)/cc-desk-tunnel:.+|cc-desk-tunnel:local)$ ]] || return 0
+  [[ -n "$old_id" ]] || return 0
+  new_id="$(docker image inspect -f '{{.Id}}' "$PROXY_IMAGE")"
+  [[ "$old_id" != "$new_id" ]] || return 0
+  tags="$(docker image inspect -f '{{range .RepoTags}}{{println .}}{{end}}' "$old_id")" || return 0
+  while IFS= read -r tag; do
+    [[ -z "$tag" || "$tag" =~ ^(ghcr\.io/(dudukee|sun168567)/cc-desk-tunnel:.+|cc-desk-tunnel:local)$ ]] || return 0
+  done <<< "$tags"
+  # 不加 force：其他容器仍引用时，由 Docker 拒绝删除。
+  if docker image rm "$old_id"; then
+    echo "已删除替换下来的镜像 ${old_id}。"
+  else
+    echo "旧镜像 ${old_id} 未删除，请检查是否仍被引用。" >&2
+  fi
 }
 # The newest release's server archive (or CC_DESK_TUNNEL_VERSION's), checked against its SHA256SUMS.
 fetch_release() {
@@ -330,7 +325,6 @@ case "$command" in
 esac
 load
 case "$command" in
-  build) build_image ;;
   pull) pull_image ;;
   up)
     docker image inspect "$PROXY_IMAGE" >/dev/null 2>&1 || prepare_image
@@ -361,16 +355,27 @@ case "$command" in
     echo "程序版本 $(version_of)。"
     link_command
     previous="$PROXY_IMAGE"
+    container="$(dc ps -a -q proxy)"
+    previous_id=""
+    if [[ -n "$container" ]]; then
+      previous_id="$(docker inspect --format '{{.Image}}' "$container")"
+    else
+      previous_id="$(docker image inspect -f '{{.Id}}' "$previous" 2>/dev/null || true)"
+    fi
     prepare_image
     # The port frp had before 0.2.10 is no longer published; its setting goes with it.
     if grep -q '^FRPS_PORT=' "$CONFIG"; then sed -i '/^FRPS_PORT=/d' "$CONFIG"; fi
-    dc up -d --no-build; wait_healthy
-    # Each image is a few gigabytes. The one replaced goes, if it is one of this project's that can be had again.
-    if [[ "$previous" != "$PROXY_IMAGE" && "$previous" =~ ^(ghcr\.io/dudukee/cc-desk-tunnel:.+|cc-desk-tunnel:local)$ ]] \
-      && [[ "$(docker image inspect -f '{{.Id}}' "$previous" 2>/dev/null)" != "$(docker image inspect -f '{{.Id}}' "$PROXY_IMAGE")" ]] \
-      && docker image rm "$previous" >/dev/null 2>&1; then
-      echo "已删除替换下来的镜像 ${previous}。"
+    # 新容器未能健康启动时按旧 ID 恢复，即使同一个标签已被拉取到新 digest 也能回退。
+    if ! (dc up -d --no-build && wait_healthy); then
+      save_image "${previous_id:-$previous}"
+      if [[ -n "$previous_id" ]]; then
+        dc up -d --no-build
+        wait_healthy
+        fail "New image failed; the previous image was restored. Check data migrations before continuing."
+      fi
+      fail "New image failed; the previous configuration was restored."
     fi
+    remove_previous_image "$previous" "$previous_id"
     summary ;;
   summary) summary ;;
   client)
@@ -380,92 +385,6 @@ case "$command" in
     install -m 644 "$1" "$DATA_DIR/state/client/"
     [[ "$(id -u)" != 0 ]] || chown -R 1000:1000 "$DATA_DIR/state/client"
     echo "Installer published. Clients see the upgrade the next time they connect."
-    ;;
-  claude)
-    [[ $# -le 1 ]] || fail "Specify latest, a version X.Y.Z, or nothing to print the current one."
-    if [[ -f "$DATA_DIR/config/runtime.json" ]]; then
-      [[ $# = 0 ]] || fail "已设置 runtime pin，请用 runtime 升级整对，或先执行 runtime clear。"
-      exec bash "${BASH_SOURCE[0]}" runtime
-    fi
-    if [[ $# = 0 ]]; then
-      dc exec -T proxy bash -c 'PATH=/data/cli/bin:/opt/runtime/cli/bin:$PATH exec claude --version'
-      exit
-    fi
-    [[ "$1" = latest || "$1" =~ ^[0-9]+\.[0-9.]+$ ]] || fail "Specify latest or a version X.Y.Z."
-    pkg="@anthropic-ai/claude-code"
-    [[ "$1" = latest ]] || pkg="$pkg@$1"
-    echo "安装 $pkg 到数据目录 …"
-    dc exec -T proxy bash -c "PATH=/opt/runtime/node/bin:\$PATH npm install --global --prefix /data/cli $pkg"
-    dc exec -T proxy bash -c 'PATH=/data/cli/bin:/opt/runtime/cli/bin:$PATH exec claude --version'
-    echo "已打开的 ccdt 窗口退出后再开才会用新版本。"
-    ;;
-  runtime)
-    pin="$DATA_DIR/config/runtime.json"
-    if [[ $# = 0 ]]; then
-      if [[ -f "$pin" ]]; then
-        echo "配置的版本：$(tr -d '\n' < "$pin")"
-      else
-        echo "未设置版本对，使用默认 CLI 和 SDK。"
-        if running; then
-          dc exec -T proxy bash -c 'PATH=/data/cli/bin:/opt/runtime/cli/bin:$PATH exec claude --version' || true
-        fi
-      fi
-      exit
-    fi
-    if [[ "$1" = clear ]]; then
-      [[ $# = 1 ]] || fail "runtime clear takes no extra arguments."
-      if [[ -f "$pin" ]]; then
-        rm -f -- "$pin"
-        if running; then dc restart; wait_healthy; fi
-      fi
-      echo "已清除版本对，使用默认 CLI 和 SDK。"
-      exit
-    fi
-    cli="" sdk=""
-    if [[ $# = 1 ]]; then
-      [[ "$1" =~ ^2\.1\.[0-9]+$ ]] || fail "只写一个版本时须是 2.1.X，以便对应 SDK 0.3.X；或写成 runtime CLI SDK。"
-      cli="$1"
-      sdk="0.3.${1##*.}"
-    elif [[ $# = 2 ]]; then
-      [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$2" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Specify versions as X.Y.Z."
-      [[ "${1##*.}" = "${2##*.}" ]] || fail "CLI $1 与 SDK $2 补丁号不一致。"
-      cli="$1"
-      sdk="$2"
-    else
-      fail "Specify CLI, CLI and SDK, or clear."
-    fi
-    # The installer only needs the image's Node and the data mount. The selected program can stay read-only.
-    install_pair=(node --env-file=/data/config/service.env --input-type=module -e '
-      import { prepareRuntimePair } from "/app/apps/server/src/runtime-pin.ts";
-      if (process.env.CLAUDE_PATH) throw new Error("请先移除 CLAUDE_PATH，再安装版本对。");
-      const [, cli, sdk] = process.argv;
-      await prepareRuntimePair(process.env.PROXY_DATA_DIR ?? "/data/state", { cli, sdk });
-    ' "$cli" "$sdk")
-    was_running=false
-    if running; then
-      was_running=true
-      dc exec -T proxy "${install_pair[@]}"
-    else
-      dc run --rm --no-deps -T proxy "${install_pair[@]}"
-    fi
-    # Install and verify both packages before changing the startup configuration.
-    previous=""
-    if [[ -f "$pin" ]]; then
-      previous="$(mktemp "$pin.previous.XXXXXX")"
-      cp -p -- "$pin" "$previous"
-    fi
-    temp="$(mktemp "$pin.XXXXXX")"
-    printf '{\n  "cli": "%s",\n  "sdk": "%s"\n}\n' "$cli" "$sdk" > "$temp"
-    [[ "$(id -u)" != 0 ]] || chown 1000:1000 "$temp"
-    mv -f -- "$temp" "$pin"
-    if $was_running && ! (dc restart && wait_healthy); then
-      if [[ -n "$previous" ]]; then mv -f -- "$previous" "$pin"; else rm -f -- "$pin"; fi
-      dc restart
-      wait_healthy
-      fail "新版本未能启动，已恢复原运行时配置。"
-    fi
-    [[ -z "$previous" ]] || rm -f -- "$previous"
-    echo "已设置 CLI ${cli}、SDK ${sdk}。"
     ;;
   token)
     # Every saved client login stops working; the summary prints the new token.

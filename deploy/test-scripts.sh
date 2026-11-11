@@ -31,18 +31,24 @@ case "$1 $2" in
   'pull '*) [[ "${FAIL_PULL:-0}" != 1 ]]; exit ;;
   'image inspect')
     [[ "${MISSING_IMAGE:-0}" != 1 ]] || exit 1
-    [[ "$*" != *'{{.Id}}'* ]] || echo "sha256:${*: -1}"
+    if [[ "$*" == *'{{.Id}}'* ]]; then echo sha256:new
+    elif [[ "$*" == *'.RepoTags'* ]]; then echo "${OLD_TAGS-$MOCK_PREVIOUS_REF}"; fi
     exit ;;
-  'image rm') exit 0 ;;
-  'inspect '*) echo healthy; exit ;;
+  'image rm') [[ "${FAIL_REMOVE:-0}" != 1 ]]; exit ;;
+  'inspect '*)
+    if [[ "$*" == *'{{.Image}}'* ]]; then cat "$MOCK_ACTIVE_IMAGE"
+    elif [[ "${FAIL_START:-0}" = 1 && "$(cat "$MOCK_ACTIVE_IMAGE")" != sha256:old ]]; then
+      if [[ "$*" == *'Running'* ]]; then echo false; else echo unhealthy; fi
+    else echo healthy; fi
+    exit ;;
 esac
 case " $* " in
-  *' build '*) [[ "${FAIL_BUILD:-0}" != 1 ]]; exit ;;
+  *' build '*) echo 'Unexpected server build.' >&2; exit 1 ;;
+  *' up '*)
+    image="$(sed -n "s/^PROXY_IMAGE='\(.*\)'$/\1/p" "$PROXY_DEPLOY_CONFIG")"
+    if [[ "$image" = sha256:* ]]; then echo "$image"; else echo sha256:new; fi > "$MOCK_ACTIVE_IMAGE" ;;
   *' ps --status running '*) [[ "${STOPPED:-0}" = 1 ]] || echo mock-container ;;
   *' ps '*) echo mock-container ;;
-  *'prepareRuntimePair'*) [[ "${FAIL_RUNTIME:-0}" != 1 ]]; exit ;;
-  *' restart '*)
-    if [[ "${FAIL_RUNTIME_START:-0}" = 1 ]] && [[ "$(grep -c ' restart$' "$MOCK_LOG")" = 1 ]]; then exit 1; fi ;;
 esac
 exit 0
 MOCK
@@ -78,6 +84,8 @@ CONTROL_PORT='8787'
 CONTROL_BIND='127.0.0.1'
 CONFIG
   : > "$MOCK_LOG"
+  export MOCK_PREVIOUS_REF="${2:-cc-desk-tunnel:local}" MOCK_ACTIVE_IMAGE="$TEMP/active-image"
+  echo sha256:old > "$MOCK_ACTIVE_IMAGE"
 }
 manage() { bash "$DEPLOYED/deploy/manage.sh" "$@"; }
 image() { sed -n "s/^PROXY_IMAGE='\(.*\)'$/\1/p" "$PROXY_DEPLOY_CONFIG"; }
@@ -88,25 +96,14 @@ manage pull
 test "$(image)" = ghcr.io/dudukee/cc-desk-tunnel:1.2.3
 ! grep -q ' build ' "$MOCK_LOG"
 ! grep -q ' up ' "$MOCK_LOG"
-# No image to pull: built here, and only then configured.
-deployment 1.2.3
-FAIL_PULL=1 CC_DESK_TUNNEL_UNPACKED=1 manage upgrade > /dev/null
-test "$(image)" = cc-desk-tunnel:local
-grep -q ' build --pull' "$MOCK_LOG"
-grep -q ' up -d --no-build' "$MOCK_LOG"
-# Neither: the deployment stays as it was and nothing restarts.
-for failure in 'FAIL_PULL=1 FAIL_BUILD=1' 'FAIL_PULL=1 CC_DESK_TUNNEL_BUILD=0'; do
-  deployment 1.2.3 old:1
-  if env $failure CC_DESK_TUNNEL_UNPACKED=1 bash "$DEPLOYED/deploy/manage.sh" upgrade > /dev/null 2>&1; then
-    echo "Upgrade went on with no image ($failure)." >&2; exit 1
-  fi
-  test "$(image)" = old:1
-  ! grep -q ' up ' "$MOCK_LOG"
-done
-# Asked to build: no pull.
-deployment 1.2.3
-CC_DESK_TUNNEL_BUILD=1 CC_DESK_TUNNEL_UNPACKED=1 manage upgrade > /dev/null
-! grep -q '^pull ' "$MOCK_LOG"
+# A failed pull never starts a build, changes config or replaces the old container.
+deployment 1.2.3 old:1
+if FAIL_PULL=1 CC_DESK_TUNNEL_UNPACKED=1 manage upgrade > /dev/null 2>&1; then
+  echo 'Upgrade went on with no image.' >&2; exit 1
+fi
+test "$(image)" = old:1
+! grep -q ' up ' "$MOCK_LOG"
+! grep -q ' build ' "$MOCK_LOG"
 # up gets the image first when there is none yet, as after init.
 deployment 1.2.3
 MISSING_IMAGE=1 manage up
@@ -119,7 +116,7 @@ deployment 1.2.3 ghcr.io/dudukee/cc-desk-tunnel:1.2.3
 manage upgrade > "$TEMP/upgrade.log"
 grep -q '"version": "1.3.0"' "$DEPLOYED/apps/desktop/package.json"
 test "$(image)" = ghcr.io/dudukee/cc-desk-tunnel:1.3.0
-grep -q '^image rm ghcr.io/dudukee/cc-desk-tunnel:1.2.3' "$MOCK_LOG"
+grep -q '^image rm sha256:old$' "$MOCK_LOG"
 deployment 1.2.3 my-own:1
 manage upgrade > /dev/null
 ! grep -q '^image rm' "$MOCK_LOG"
@@ -153,27 +150,39 @@ deployment 1.2.3 old:1
 if manage upgrade > /dev/null 2>&1; then echo 'A tampered archive was accepted.' >&2; exit 1; fi
 grep -q '"version": "1.2.3"' "$DEPLOYED/apps/desktop/package.json"
 
-# runtime pins a matching CLI / SDK pair; mismatched patches are refused.
-deployment 1.2.3
-if FAIL_RUNTIME=1 manage runtime 2.1.319 > /dev/null 2>&1; then echo 'A failed runtime install was accepted.' >&2; exit 1; fi
-test ! -f "$TEMP/data/config/runtime.json"
-! grep -q ' restart$' "$MOCK_LOG"
-manage runtime 2.1.319
-grep -q '"cli": "2.1.319"' "$TEMP/data/config/runtime.json"
-grep -q '"sdk": "0.3.319"' "$TEMP/data/config/runtime.json"
-if manage runtime 2.1.319 0.3.286 > /dev/null 2>&1; then echo 'Mismatched runtime pins were accepted.' >&2; exit 1; fi
+# The old image is identified before pulling: a moved tag, and migration from upstream, reclaim the right ID.
+release 1.2.3
+for previous in ghcr.io/dudukee/cc-desk-tunnel:1.2.3 ghcr.io/sun168567/cc-desk-tunnel:1.2.3; do
+  deployment 1.2.3 "$previous"
+  manage upgrade > /dev/null
+  grep -q '^image rm sha256:old$' "$MOCK_LOG"
+done
+# A custom alias on the same old image is protected too.
+deployment 1.2.3 ghcr.io/dudukee/cc-desk-tunnel:1.2.3
+OLD_TAGS=my-own:1 manage upgrade > /dev/null
+! grep -q '^image rm' "$MOCK_LOG"
+# Docker refusing removal is reported but does not undo a successful upgrade.
+deployment 1.2.3 ghcr.io/dudukee/cc-desk-tunnel:1.2.3
+FAIL_REMOVE=1 manage upgrade > "$TEMP/removal.log" 2>&1
+grep -q '未删除' "$TEMP/removal.log"
+# A failed new container returns to the old immutable ID, including when its tag moved.
+deployment 1.2.3 ghcr.io/dudukee/cc-desk-tunnel:1.2.3
+if FAIL_START=1 manage upgrade > "$TEMP/rollback.log" 2>&1; then
+  echo 'An unhealthy image was accepted.' >&2; exit 1
+fi
+test "$(image)" = sha256:old
+test "$(cat "$MOCK_ACTIVE_IMAGE")" = sha256:old
+test "$(grep -c ' up -d --no-build$' "$MOCK_LOG")" = 2
+! grep -q '^image rm' "$MOCK_LOG"
+# Runtime upgrades no longer install anything or change a legacy pin.
+mkdir -p "$TEMP/data/config"
+printf '{"cli":"2.1.319","sdk":"0.3.319"}\n' > "$TEMP/data/config/runtime.json"
 : > "$MOCK_LOG"
-if FAIL_RUNTIME_START=1 manage runtime 2.1.320 > /dev/null 2>&1; then echo 'A failed runtime restart was accepted.' >&2; exit 1; fi
-grep -q '"cli": "2.1.319"' "$TEMP/data/config/runtime.json"
-test "$(grep -c ' restart$' "$MOCK_LOG")" = 2
-manage runtime clear
-test ! -f "$TEMP/data/config/runtime.json"
-: > "$MOCK_LOG"
-STOPPED=1 manage runtime 2.1.319
-grep -q ' run --rm --no-deps -T proxy node ' "$MOCK_LOG"
-grep -q '"sdk": "0.3.319"' "$TEMP/data/config/runtime.json"
-! grep -q ' restart$' "$MOCK_LOG"
-STOPPED=1 manage runtime clear
+for command in 'runtime 2.1.321' 'claude latest'; do
+  if manage $command > /dev/null 2>&1; then echo 'Runtime install was accepted.' >&2; exit 1; fi
+done
+grep -q '2.1.319' "$TEMP/data/config/runtime.json"
+test ! -s "$MOCK_LOG"
 
 # The one-line installer, as root on Linux: a first install, then the command it leaves, then an upgrade.
 if [[ "$(uname -s)" != Linux ]]; then

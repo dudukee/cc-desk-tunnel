@@ -980,6 +980,15 @@ test('a service that follows no releases says so and reports its version at sign
   );
 });
 
+test('clients cannot install service programs or dependencies into the data volume', async (t) => {
+  const f = await fixture(t);
+  const client = await f.connect();
+  const response = await client.request({ type: 'service.update.install', version: '99.0.0' });
+  assert.ok(response.type === 'response' && !response.ok);
+  assert.equal(response.code, 'update_unavailable');
+  assert.match(response.message!, /sudo cc-desk-tunnel upgrade/);
+});
+
 test('the newest client installer is announced on sign-in and downloads only with the token', async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'cc-desk-tunnel-test-'));
   mkdirSync(join(directory, 'client'));

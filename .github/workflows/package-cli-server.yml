@@ -36,6 +36,19 @@ jobs:
           path: artifacts/cli/*.tar.gz
           if-no-files-found: error
           retention-days: 3
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - run: npm run check && npm run typecheck && npm run format:check && npm test && bash deploy/test-scripts.sh
   server:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -62,14 +75,14 @@ jobs:
           if-no-files-found: error
           retention-days: 3
   images:
-    needs: [cli-posix, server]
+    needs: [cli-posix, server, verify]
     uses: ./.github/workflows/images.yml
     permissions:
       contents: read
       packages: write
     with:
       tag: ${{ needs.server.outputs.tag }}
-  # Overwrites vX.Y.Z on this repo so curl | bash can use releases/latest.
+  # 发布的标签和文件不可覆盖；版本号变更后才生成下一次发布。
   release:
     needs: [cli-posix, server, images]
     runs-on: ubuntu-24.04
@@ -92,11 +105,11 @@ jobs:
           mkdir -p release
           mv dist/*.tar.gz release/
           cp deploy/install.sh deploy/install-ccdt.sh deploy/install-ccdt.ps1 release/
-          (cd release && sha256sum -- * > SHA256SUMS)
+          node scripts/release-manifest.mjs release --cli-server
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release delete "$tag" --yes
+            echo "Release $tag already exists; increment the version instead of replacing it." >&2
+            exit 1
           fi
-          gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" >/dev/null 2>&1 || true
           gh release create "$tag" --target "$GITHUB_SHA" --latest --title "ccdt + server $version" --notes-file - release/* <<EOF
           个人 fork：ccdt 与服务端 ${version}，不含桌面安装包。
 

@@ -22,6 +22,14 @@ export const releaseFiles = (version) => [
   `ccdt-${version}-mac-arm64.tar.gz`,
   `ccdt-${version}-mac-x64.tar.gz`,
 ];
+export const cliServerFiles = (version) => [
+  `cc-desk-tunnel-server-${version}.tar.gz`,
+  `ccdt-${version}-linux-x64.tar.gz`,
+  `ccdt-${version}-mac-arm64.tar.gz`,
+  'install.sh',
+  'install-ccdt.sh',
+  'install-ccdt.ps1',
+];
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const protocol = Number(
@@ -34,7 +42,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const commit =
     process.env.GITHUB_SHA ??
     execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
-  const names = releaseFiles(version);
+  const names = process.argv.includes('--cli-server')
+    ? cliServerFiles(version)
+    : releaseFiles(version);
   const found = readdirSync(directory).sort();
   if (found.join() !== [...names].sort().join())
     throw new Error(`Expected ${names.join(', ')} in ${directory}; found ${found.join(', ')}.`);

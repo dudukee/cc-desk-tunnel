@@ -4,15 +4,15 @@
 
 ## 本体与外层
 
-镜像从官方 npm 安装 `@anthropic-ai/claude-code`（当前 2.1.321）。Docker 第一次启动把它复制到 `/data/cli`，之后可用 `manage.sh claude` 手动升级。指定 `CLAUDE_PATH` 时使用外部 CLI。
+镜像从官方 npm 安装 `@anthropic-ai/claude-code`（当前 2.1.321），启动时直接使用 `/opt/runtime/cli/bin/claude`。程序与 CLI 不安装到数据卷，旧 CLI 副本、runtime pin 和程序 overlay 均不参与启动。开发环境仍可用 `CLAUDE_PATH` 指定外部 CLI。
 
 外层默认采用官方 Agent SDK 0.3.321，通过 `pathToClaudeCodeExecutable` 指定 CLI，经官方双向 stream-json / stdio 控制接口传递用户输入、公开事件、审批与取消。SDK 自身使用真实 `CLAUDE_CODE_ENTRYPOINT=sdk-ts`、版本标记与 `--permission-prompt-tool stdio`；这是原生 stdio 请求 / 回复入口，不是 MCP 工具。没有伪装成交互式终端，也没有覆盖官方标记。
 
-`manage.sh runtime` 可同时升级两者。服务从 `/data/runtime/` 加载配套的 SDK 和 CLI，重建容器后仍生效。单独升级 CLI 不会改变服务加载的 SDK。版本不同仍可能正常工作，但依赖两端协议的功能需要验证，包括图形会话、接续和压缩。
+CLI 和 Agent SDK 固定在同一份镜像中。修改版本后由 GitHub Actions 构建和验证，再在服务器执行 `sudo cc-desk-tunnel upgrade` 替换镜像。更新检查只提示新版本，不在运行中的服务器安装依赖。
 
 模型列表来自 CLI 初始化，桌面端不维护型号名单。CLI 按账号和提供方使用官方动态目录或内置目录；SDK 的 `supportedModels()` 返回初始化快照。空闲时“刷新模型列表”启动新的 CLI 读取状态。动态目录可带来新型号，内置目录和能力支持仍随 CLI 版本更新。
 
-代理有意变化限于外层：稳定 cwd / session ID、Windows SSH 提示词、用户选择的审批模式、可选的提供方 settings、公开增量输出、思考摘要显示（`--thinking-display summarized`）和官方持久化 / 恢复。不设置禁用遥测的变量，不默认限制任务轮数。服务启动的 CLI 关闭自动更新（`DISABLE_AUTOUPDATER=1`），默认版本随发布固定；仍可用 `manage.sh claude` 或 `manage.sh runtime` 手动升级。使用版本对时另设 `DISABLE_UPDATES`，避免 CLI 单独更新。服务读完自身配置后即从进程环境删除 `PROXY_*` / `FRPS_*` 与四个服务专用的 `CLAUDE_*` 变量，原生 CLI、其 shell 与控制终端不会从进程环境继承代理 token 或部署配置。这只避免无意带出：CLI 与服务同属一个 Linux 用户，配置文件仍可被读取，不构成多用户隔离。对“内层完全不变”的工程解释是同一原生可执行与 agent 引擎，不是声称 headless / SDK 和终端 TTY 环境或未公开服务端判断逐项相同。
+代理有意变化限于外层：稳定 cwd / session ID、Windows SSH 提示词、用户选择的审批模式、可选的提供方 settings、公开增量输出、思考摘要显示（`--thinking-display summarized`）和官方持久化 / 恢复。不设置禁用遥测的变量，不默认限制任务轮数。服务启动的 CLI 关闭自动更新（`DISABLE_AUTOUPDATER=1`），版本只随镜像发布更新。服务读完自身配置后即从进程环境删除 `PROXY_*` / `FRPS_*` 与四个服务专用的 `CLAUDE_*` 变量，原生 CLI、其 shell 与控制终端不会从进程环境继承代理 token 或部署配置。这只避免无意带出：CLI 与服务同属一个 Linux 用户，配置文件仍可被读取，不构成多用户隔离。对“内层完全不变”的工程解释是同一原生可执行与 agent 引擎，不是声称 headless / SDK 和终端 TTY 环境或未公开服务端判断逐项相同。
 
 后台任务（后台 Bash 命令、子代理）活在 CLI 进程里，任务结束时 CLI 自己开始下一轮。一轮结束时若还有后台任务，服务端不关闭 CLI：运行状态改为“等待后台任务”，界面把这一轮视为已完成，列出任务并可逐个结束，期间可以继续发消息。任务结束后 CLI 开始的那一轮照常显示；任务全部结束且没有新的一轮时运行结束。停止运行会结束 CLI，后台任务随之终止。任务列表取自 SDK 的 `background_tasks_changed` 消息，不计标记为 ambient 的任务；结束单个任务用 SDK 的 `stopTask`。
 

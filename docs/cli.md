@@ -95,7 +95,7 @@ ccdt login
 | `ccdt usage` | 订阅额度的已用比例、重置时间与调用统计 |
 | `ccdt config` | 查看和修改设置，方向键选择（见[设置](#设置)） |
 | `ccdt config 名称 [值]` | 查看或修改一项，供脚本使用 |
-| `ccdt upgrade [--yes]` | 升级服务端，再把 `ccdt` 换成与服务端相同的版本（见[升级](#升级)） |
+| `ccdt upgrade [--yes]` | 提示在宿主升级服务端，并把 `ccdt` 换成与服务端相同的版本（见[升级](#升级)） |
 | `ccdt upgrade --check` | 只检查有没有新版本 |
 | `ccdt server` | 选择默认连接的服务端（见[多个服务端](#多个服务端)） |
 | `ccdt --help` · `ccdt --version` | 全部命令 · 版本 |
@@ -140,12 +140,12 @@ ccdt config ccdt.yolo off   # 关掉常开
 
 `ccdt` 只能连接与自己同一版本的服务端。版本不一致时，在终端里运行的 `ccdt` 会直接问是否升级；也可以运行 `ccdt upgrade`，它依次做两件事：
 
-1. **服务端**：有更新的正式版本时，先问你是否升级（`--yes` 不问），确认后服务端下载并安装新版本，然后重启，约一分钟后可以重新连接。这和图形客户端“设置 → 关于与更新”里的升级相同：服务端上还有运行或终端开着时不能升级，要先结束它们；需要更新镜像的版本，会提示在服务器上执行 `sudo cc-desk-tunnel upgrade`。服务端比这个 `ccdt` 新时，跳过这一步。
+1. **服务端**：有更新的正式版本时提示在服务器执行 `sudo cc-desk-tunnel upgrade`。程序、Claude CLI 和 SDK 随镜像一起更换，客户端不再触发服务端下载或安装。
 2. **`ccdt` 自己**：从发布页下载与服务端相同版本的包，按发布页的 `SHA256SUMS` 校验后，用包里的安装脚本装到原来的位置。其他开着的 `ccdt` 窗口不影响安装，关掉重开就是新版本。服务端比 `ccdt` 旧、又没有升级时，`ccdt` 换回服务端的版本，最早到 0.3.9。
 
-下载走 GitHub。需要代理时，设置 `HTTPS_PROXY` 并加上 `NODE_USE_ENV_PROXY=1`。从源码运行的 `ccdt` 只升级服务端，不替换自己。
+下载走 GitHub。需要代理时，设置 `HTTPS_PROXY` 并加上 `NODE_USE_ENV_PROXY=1`。从源码运行的 `ccdt` 不替换自己，请切换到与服务端相同版本的源码。
 
-`ccdt upgrade` 升级本项目的服务端程序和 `ccdt` 自己。服务端上的官方 Claude Code 和 Agent SDK 用 `manage.sh runtime` 钉成一对，见[部署手册](../deploy/README.md#模型与可写空间)。
+Claude Code 与 Agent SDK 的版本固定在服务端镜像内。先在宿主升级镜像，再运行 `ccdt upgrade` 更新本机客户端，见[部署手册](../deploy/README.md#模型与可写空间)。
 
 ## 与图形客户端共用会话
 

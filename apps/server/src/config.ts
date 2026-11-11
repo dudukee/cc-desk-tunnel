@@ -65,18 +65,11 @@ export function environmentConfig(env: NodeJS.ProcessEnv, defaultDataDir: string
         }
       : undefined,
   };
-  // Releases are followed only by a real service; the entry script of the image says where programs and runtime are.
+  // 客户端只提示镜像更新；程序与依赖由宿主部署脚本一起替换。
   if (native && env.PROXY_RELEASE_REPO !== 'none')
     options.updates = {
-      repository: env.PROXY_RELEASE_REPO ?? 'sun168567/cc-desk-tunnel',
+      repository: env.PROXY_RELEASE_REPO ?? 'dudukee/cc-desk-tunnel',
       token: env.PROXY_RELEASE_TOKEN || undefined,
-      programDir:
-        env.PROXY_PROGRAM_DIR && env.PROXY_RUNTIME_DIR ? env.PROXY_PROGRAM_DIR : undefined,
-      runtimeDir: env.PROXY_RUNTIME_DIR,
-      restart: () => {
-        process.kill(process.pid, 'SIGTERM');
-        setTimeout(() => process.exit(0), 20_000).unref();
-      },
     };
   return { options, native, port: port(env.PROXY_PORT, 8787, 'PROXY_PORT') };
 }

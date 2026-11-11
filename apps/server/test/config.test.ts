@@ -85,3 +85,15 @@ test('native server fails before opening history storage when transport config i
     /TLS/,
   );
 });
+
+test('release tracking follows the fork without enabling an overlay or runtime installer', () => {
+  const { options } = environmentConfig(
+    { ...native, PROXY_PROGRAM_DIR: '/data/program', PROXY_RUNTIME_DIR: '/opt/runtime' },
+    '/state',
+  );
+  assert.deepEqual(options.updates, { repository: 'dudukee/cc-desk-tunnel', token: undefined });
+  assert.equal(
+    environmentConfig({ ...native, PROXY_RELEASE_REPO: 'none' }, '/state').options.updates,
+    undefined,
+  );
+});

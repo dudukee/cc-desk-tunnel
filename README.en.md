@@ -67,7 +67,7 @@ This repository publishes all of its own client, server, build and deployment so
 | **Account and usage** | Sign the server's Claude account in or out from the client; see quota, reset times and usage statistics |
 | **Scheduled tasks** | Send a prepared prompt to a session, or a new one, at a set time; Claude can set these up for you |
 | **Convenience** | Runs in the tray, remembers the sign-in, keeps unsent text per session |
-| **One-click upgrades** | The service follows the release page; upgrade service and client from the client, without logging in to the server |
+| **Version updates** | Clients report new releases; replace the server image on the host to update the service, CLI and SDK together |
 
 ## Quick start
 
@@ -90,7 +90,7 @@ The script:
 3. Asks for the public address, certificate mode, ports and data directory (every question has a default), then pulls the image of that version and starts it.
 4. Prints what the client needs — **service address, certificate fingerprint, service token** — and the TCP port to open in the firewall (8787 by default, the only one).
 
-The image is prebuilt on GitHub (`ghcr.io/sun168567/cc-desk-tunnel`, x86_64 or arm64 as your server needs), so installing takes a few minutes. If the server cannot reach ghcr.io, the script builds the image on the server instead, which takes a few minutes more the first time. The script does not touch the firewall, nginx or SSH.
+GitHub Actions builds and tests the image (`ghcr.io/dudukee/cc-desk-tunnel`, amd64 on this fork). If the server cannot reach ghcr.io, deployment stops and keeps the existing service. The script does not touch the firewall, nginx or SSH.
 
 Once installed, manage the service with the `cc-desk-tunnel` command, from any directory:
 
@@ -101,7 +101,7 @@ sudo cc-desk-tunnel upgrade   # upgrade to the newest release; data, accounts an
 sudo cc-desk-tunnel help      # every command: new token, backup and restore, certificates
 ```
 
-Usually you do not need the server for upgrades: the client's Settings → About and updates upgrades the service too. Manual installation, the three certificate modes, backup and restore are covered in the [deployment manual](deploy/README.md); if you already run nginx with a domain, see [reverse proxying with nginx](deploy/nginx.md).
+The client reports updates. Run `sudo cc-desk-tunnel upgrade` on the host to replace the server image, then update the client. Manual installation, the three certificate modes, backup and restore are covered in the [deployment manual](deploy/README.md); if you already run nginx with a domain, see [reverse proxying with nginx](deploy/nginx.md).
 
 ### 2. Install a client
 

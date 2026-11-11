@@ -6,9 +6,9 @@
 
 官方 CLI、PTY 与代理服务在同一个容器里，通往 Windows 的随机 SSH 端口只在容器回环上，不需要 host 网络、特权容器或 Docker socket。镜像是较完整的 Ubuntu 工具环境，预装 Git、SSH、Node、Python 以及编译、文本、网络工具，保留可写层与持久的工作目录，普通用户可以安装用户级工具。
 
-`deploy/install.sh` 检查 Docker 与 Compose（缺少时只给出安装命令），单独运行时还会从本仓库 Release 下载并校验最新的程序包；镜像默认 `ghcr.io/dudukee/cc-desk-tunnel:X.Y.Z`，由打包工作流推送；拉取不到时在服务器上构建；`deploy/manage.sh` 负责初始化、构建、启动、升级、更换证书与凭据、备份恢复和卸载。`npm run package:server` 生成不含秘密、携带同版本 Web 前端构建的源码包；运行镜像不需要 Electron 或 Vite。也可以只用镜像，配合不含构建步骤的 `deploy/compose.yml` 自行管理。镜像不含桌面安装包，服务端也不再下载。
+`deploy/install.sh` 检查 Docker 与 Compose（缺少时只给出安装命令），单独运行时还会从本仓库 Release 下载并校验最新的程序包；镜像默认 `ghcr.io/dudukee/cc-desk-tunnel:X.Y.Z`，由打包工作流推送；拉取失败时保留旧服务；`deploy/manage.sh` 负责初始化、启动、升级、更换证书与凭据、备份恢复和卸载。`npm run package:server` 生成不含秘密、携带同版本 Web 前端构建的源码包；运行镜像不需要 Electron 或 Vite。也可以只用镜像，配合不含构建步骤的 `deploy/compose.yml` 自行管理。镜像不含桌面安装包，服务端也不再下载。
 
-Node.js 与 Agent SDK 为固定版本（见 `scripts/install-linux.sh` 与 `package-lock.json`）。镜像里的 Claude Code 也按该脚本的固定版本从官方 npm 安装；Docker 第一次启动拷到数据目录后，可用官方 `claude update` 或 `manage.sh claude` 升级。不声称最新或无漏洞。`scripts/install-linux.sh` 与 `scripts/deploy-linux.mjs` 另提供一条普通用户直接运行的开发调试路径，没有进程监督，不用于生产。
+Node.js 与 Agent SDK 为固定版本（见 `scripts/install-linux.sh` 与 `package-lock.json`）。镜像里的 Claude Code 也按该脚本的固定版本从官方 npm 安装；服务端程序、CLI 和 SDK 固定在镜像内，通过 GitHub Actions 构建新版本后整体替换，不在服务器上独立安装或升级。不声称最新或无漏洞。`scripts/install-linux.sh` 与 `scripts/deploy-linux.mjs` 另提供一条普通用户直接运行的开发调试路径，没有进程监督，不用于生产。
 
 ## 端口与协议
 
@@ -23,7 +23,7 @@ Node.js 与 Agent SDK 为固定版本（见 `scripts/install-linux.sh` 与 `pack
 
 `--control-port` 可改，nginx 公网端口由既有服务决定。无需 UDP、Windows 入站规则或公开随机 SSH 端口；暂不支持 IPv6 配置。业务双向控制、`ccdt` 的终端均走 WSS，没有 REST 业务会话 / 配置 / 上传接口。无认证的 `GET /health` 只返回状态、协议版本和适配器类型；`GET /client/installer` 凭服务凭据下载客户端安装包。这两个入口和桌面 `/ws` 不受 Web 开关、域名或子路径设置影响。
 
-Web 首次默认关闭，由桌面设置启用，选择保存在服务端，重启后保持。启用后，在同一端口增加页面、静态资源、登录 / 退出 / 登录状态 HTTP 接口，以及单独的浏览器 WebSocket；未启用或不匹配的 Web 路径返回 404。不新增 Docker 端口映射，也不提供公网明文 HTTP 开关，详见[浏览器访问](server-web.md)。服务端自身只向外访问 GitHub 的发布接口（查询版本、下载程序包）和升级时的 npm 仓库，可用 `PROXY_RELEASE_REPO='none'` 关闭。
+Web 首次默认关闭，由桌面设置启用，选择保存在服务端，重启后保持。启用后，在同一端口增加页面、静态资源、登录 / 退出 / 登录状态 HTTP 接口，以及单独的浏览器 WebSocket；未启用或不匹配的 Web 路径返回 404。不新增 Docker 端口映射，也不提供公网明文 HTTP 开关，详见[浏览器访问](server-web.md)。服务端自身只向外访问 GitHub 的发布接口查询版本，可用 `PROXY_RELEASE_REPO='none'` 关闭。
 
 容器内反代模式监听 `0.0.0.0` 供 Docker bridge 接入；宿主仅回环发布。不要将不可信容器加入同一网络或单独公开上游。Docker 端口发布与 UFW 常规 INPUT 的关系需核对，公网来源限制优先在云安全组 / Docker 防火墙策略实施。
 
@@ -42,7 +42,7 @@ Web 首次默认关闭，由桌面设置启用，选择保存在服务端，重�
 
 Compose `unless-stopped`、`tini -g`、30 秒正常停止、日志上限 3 × 10MB；强杀由 Docker 回收容器全部进程。正常代理退出 / 断连仍负责临时隧道与终端回收，服务启动删除失效连接目录。健康检查不调用模型，不代表提供方 / Windows 在线；unhealthy 不自动触发 Docker 重启。
 
-`--data` 默认 root 初始化为 `/srv/cc-desk-tunnel`，持久化原生 home、可写的官方 CLI（`cli/`）、代理 state / SQLite / WAL、workspace、配置和证书。目录 0700、秘密文件 0600；容器 uid 1000 可写数据，程序与镜像里的官方运行时由 root 拥有。备份停止服务保持一致，排除临时 SSH identity，结束恢复原运行状态。恢复只允许空的长期数据目录；卸载保留数据与镜像，不卸宿主 Docker，不自动删除上下文。升级先取得新镜像再替换容器，失败时旧容器照常运行；数据迁移在新程序启动时执行，回退要用升级前的备份，换回旧镜像不能保证读得了迁移后的数据。
+`--data` 默认 root 初始化为 `/srv/cc-desk-tunnel`，持久化原生 home、代理 state / SQLite / WAL、workspace、配置和证书。目录 0700、秘密文件 0600；容器 uid 1000 可写数据，程序与镜像里的官方运行时由 root 拥有。备份停止服务保持一致，排除临时 SSH identity，结束恢复原运行状态。恢复只允许空的长期数据目录；卸载保留数据与镜像，不卸宿主 Docker，不自动删除上下文。升级先取得新镜像再替换容器，失败时旧容器照常运行；数据迁移在新程序启动时执行，回退要用升级前的备份，换回旧镜像不能保证读得了迁移后的数据。
 
 Web 设置、稳定的服务端设备标识、浏览器会话和 TOTP 密钥存在同一 SQLite 数据库；浏览器会话秘密只存哈希，TOTP 密钥和备份仍应按秘密保存。更换服务凭据并重启服务后，已有浏览器登录失效。
 

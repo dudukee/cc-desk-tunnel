@@ -10,16 +10,16 @@ Ubuntu amd64 优先；arm64 为实验性支持：镜像构建、部署自测和�
 sudo bash -c "$(curl -fsSL https://github.com/dudukee/cc-desk-tunnel/releases/latest/download/install.sh)"
 ```
 
-镜像默认 `ghcr.io/dudukee/cc-desk-tunnel:X.Y.Z`，由 `package-cli-server` 构建并推送。拉取不到时在服务器上从程序包构建。想始终构建时设置 `CC_DESK_TUNNEL_BUILD=1`；只拉镜像、拉不到就停下时设置 `CC_DESK_TUNNEL_BUILD=0`。
+镜像默认 `ghcr.io/dudukee/cc-desk-tunnel:X.Y.Z`，由 GitHub Actions 的 `package-cli-server` 构建、测试并推送。发布标签不可覆盖。服务器只拉镜像，拉取失败就停止，旧服务继续运行。
 
 镜像不含 Windows 安装包，服务端也不再下载。程序包和 ccdt 来自本仓库 GitHub Release。
 
 以 root 安装后多一个命令 `/usr/local/bin/cc-desk-tunnel`，就是 `deploy/manage.sh` 的快捷方式，下文的 `sudo bash deploy/manage.sh …` 都可以写成 `sudo cc-desk-tunnel …`，在任何目录下运行。卸载时一并删除。
 
-也可以手动准备：从项目的 GitHub 发布页取同一版本的三个文件：服务端程序包 `cc-desk-tunnel-server-X.Y.Z.tar.gz`、Windows 安装包 `CC-Desk-Tunnel-Setup-X.Y.Z-x64.exe` 和 `SHA256SUMS`。放到 VPS 的同一目录后先校验，再把程序包解压到专用程序目录：
+也可以手动准备：从项目的 GitHub 发布页取同一版本的服务端程序包 `cc-desk-tunnel-server-X.Y.Z.tar.gz` 和 `SHA256SUMS`。放到 VPS 的同一目录后先校验，再把程序包解压到专用程序目录：
 
 ```sh
-sha256sum -c SHA256SUMS
+grep '  cc-desk-tunnel-server-' SHA256SUMS | sha256sum -c -
 sudo mkdir -p /opt/cc-desk-tunnel
 sudo tar -xzf cc-desk-tunnel-server-X.Y.Z.tar.gz -C /opt/cc-desk-tunnel
 cd /opt/cc-desk-tunnel
@@ -50,15 +50,11 @@ sudo bash deploy/manage.sh summary
 
 nginx 模式需按示例配置反代 `/client/installer`，客户端自升级才能下载。服务端只保留最近 3 个版本的安装包，更旧的自动删除。
 
-### 从客户端升级
+### 更新提示与镜像升级
 
-服务端每 6 小时查询一次项目的 GitHub 发布页；有人在用客户端（图形客户端的窗口开在前台，或 `ccdt` 的终端开着）时，客户端在上一次查询满 1 小时后请服务端再查一次，同时在线的客户端再多也是约每小时一次。客户端连接菜单里的“检查更新”立即查询一次。有新版本时：
+服务端每 6 小时查询一次本仓库正式发布的版本标签；客户端在使用时也可请求检查。发现新版本后显示“需在服务器上升级”，在宿主执行 `sudo cc-desk-tunnel upgrade`，再将客户端更新到同一版本。
 
-- 菜单出现“升级服务端到 x.y.z”：确认后服务端下载程序包并按清单校验、安装依赖，然后重启，全程几分钟；重启后重新连接，客户端按提示升级自己。运行中的任务、`ccdt` 的终端或账号登录未结束时不能开始升级。
-- 客户端比服务端新、登录页提示“此客户端较新”时：点登录页的“升级服务端”，服务端同样升级到最新的正式版并重启，然后照常连接。多个连接各连一台服务端时，从其中一台升级客户端后，其余服务端都这样升级。
-- 菜单显示“服务端 x.y.z 需在服务器上升级”：新版本需要更新的镜像（Node.js 或系统组件有变化），在服务器上运行 `sudo cc-desk-tunnel upgrade`；还没有这个命令的旧部署，重新运行上面的一键安装命令，它会识别已有部署并升级。
-
-升级后的程序放在数据目录的 `program/` 下，镜像不变。容器启动时比较两处的版本，运行较新的一个：重建或替换容器不会回到旧版本，用更新的程序包重建镜像后则以镜像为准。升级后的程序连续三次启动失败时退回镜像里的版本，日志里有一行说明。失败的升级不改动正在运行的程序，原因显示在客户端。
+程序、Claude CLI 和 Agent SDK 固定在同一镜像内，不再从客户端下载服务端程序、运行 npm 安装，或向数据卷写入 overlay。旧的 `cli/`、`runtime/`、`config/runtime.json` 与 `program/` 不参与启动，也不会在启动时被自动删除。迁移前备份，确认新版本及会话正常后再清理这些旧文件；保留 `home/`、`state/`、`workspace/`、配置与证书。
 
 改为跟踪自己的私有仓库（例如私有的 fork）时，服务端需要一个只读令牌才能读取发布页：在 GitHub 创建只授权该仓库、Contents 只读的细粒度令牌，存成 VPS 上的一个文件后执行下面的命令，随后删除该文件。令牌只保存在数据目录的 `config/service.env`（0600），不会传给客户端或 Claude Code。
 
@@ -66,7 +62,7 @@ nginx 模式需按示例配置反代 `/client/installer`，客户端自升级才
 sudo bash deploy/manage.sh release-token /path/token.txt   # 不带参数则移除
 ```
 
-跟踪的仓库默认为 `sun168567/cc-desk-tunnel`，可在 `config/service.env` 里用 `PROXY_RELEASE_REPO='所有者/仓库'` 更改，设为 `none` 则不查询也不提供升级。容器没有宿主 Docker 的控制权，替换镜像始终要在宿主上执行。
+跟踪的仓库默认为 `dudukee/cc-desk-tunnel`，可在 `config/service.env` 里用 `PROXY_RELEASE_REPO='所有者/仓库'` 更改，设为 `none` 则不查询也不提供升级。容器没有宿主 Docker 的控制权，替换镜像始终要在宿主上执行。
 
 同时进行的运行和终端有上限，默认按服务器内存估算（每个约占 300 MB，1 GB 内存的服务器是 2 个）。要改就在 `config/service.env` 里加 `PROXY_MAX_RUNS='数量'` 并重启服务。
 
@@ -78,12 +74,12 @@ sudo bash deploy/manage.sh release-token /path/token.txt   # 不带参数则移�
 sudo bash deploy/install.sh init --host VPS_IP
 # 上一步打印数据目录；默认 sudo 安装为 /srv/cc-desk-tunnel
 # 按需编辑 <数据目录>/config/provider.json，不把 API key 放进镜像。
-# up 先取得镜像（拉取，拉不到则构建），再启动
+# up 先拉取镜像，成功后再启动
 sudo bash deploy/manage.sh up
 sudo bash deploy/manage.sh connection
 ```
 
-`install.sh` 只检查 Docker / Compose 等依赖，缺少或 Docker 未运行时给出安装命令后退出；不安装系统软件，不修改 nginx、防火墙、SSH 或账号。在服务器上构建镜像时联网下载系统包、固定 Node / CLI 和锁定 npm 依赖；非 JS 编译安装，node-pty 在镜像构建阶段准备。Node 24 原生执行 TypeScript；发行检查仍必须 typecheck。
+`install.sh` 只检查 Docker / Compose 等依赖，缺少或 Docker 未运行时给出安装命令后退出；不安装系统软件，不修改 nginx、防火墙、SSH 或账号。GitHub Actions 构建镜像时安装固定 Node / CLI 与锁定 npm 依赖，node-pty 在构建阶段准备，服务器无需编译。Node 24 原生执行 TypeScript；发行检查仍必须 typecheck。
 
 默认一个公网 TCP 端口：WSS / HTTPS `8787`，登录、对话和执行通道都经它。运维 SSH 遵循服务器已有端口。云防火墙与主机策略自行放行，**不需要 UDP 或公开 Windows / Linux 随机 SSH 端口**。从 0.2.9 及更早版本升级的部署原先还放行了 `7000`，不再使用，可以去掉；用 `manage.sh upgrade` 升级时容器也不再发布它。Docker 发布端口可能绕过 UFW 的常规 INPUT 规则，应采用云安全组或 Docker 对应防火墙策略，不把启用 UFW 当成已限制发布端口。
 
@@ -119,8 +115,6 @@ nginx 的配置步骤、检查方法和常见问题见[用 nginx 反代](nginx.m
 持久数据位于指定 `--data`：
 
 - `home/`：原生 Claude 账号 / 配置 / 上下文、用户安装工具及缓存。
-- `cli/`：默认的可写 Claude Code。镜像第一次启动时复制到这里；未设置版本对时，可用 `claude update` 或 `manage.sh claude` 单独升级。指定 `CLAUDE_PATH` 时使用外部 CLI。
-- `runtime/` 与 `config/runtime.json`：`manage.sh runtime` 将 CLI 和 Agent SDK 装到数据目录，校验两者后才写入配置并重启服务。安装失败保留原配置；新版本启动失败会恢复原配置。重建容器后仍可使用，程序从镜像启动也一样。缺失或无效的版本对在启动时跳过，日志会说明原因。指定 `CLAUDE_PATH` 时不能启用版本对。
 - `state/`：代理 SQLite / WAL、原生工作目录、连接期临时 SSH 配置。
 - `workspace/`：Linux 辅助工作空间。
 - `config/`、`tls/`：服务秘密、模型配置和两套 TLS 身份。
@@ -136,20 +130,15 @@ sudo bash deploy/manage.sh stop
 sudo bash deploy/manage.sh up
 sudo bash deploy/manage.sh restart
 sudo bash deploy/manage.sh upgrade
-sudo bash deploy/manage.sh claude              # 查看 CLI 版本
-sudo bash deploy/manage.sh claude latest       # 未设置版本对时，只升 CLI
-sudo bash deploy/manage.sh runtime 2.1.319      # 同时切换 CLI 2.1.319 和 SDK 0.3.319
-sudo bash deploy/manage.sh runtime              # 查看配置的版本对
-sudo bash deploy/manage.sh runtime clear        # 恢复默认 CLI 和程序自带的 SDK
 sudo bash deploy/manage.sh backup /secure/backup.tar.gz
 sudo bash deploy/manage.sh uninstall
 ```
 
 Compose 崩溃 / 主机重启恢复，`tini -g` 管理信号与孤儿进程；停止给代理 30 秒正常回收，强杀则 Docker 回收容器中全部进程。日志上限 3 × 10MB。健康检查不发模型请求，也不是深度外部可用性探测；Docker 不会仅因 unhealthy 自动重启进程。
 
-升级先拉取（或构建）新镜像，失败时不改配置、不停旧容器；成功后替换容器，数据保留，被替换下来的本项目镜像随后删除，以免每次升级多占几 GB。数据迁移在新程序启动时进行，换回旧镜像不等于回到旧数据，需要回退时用升级前的备份。没有外网的服务器可在别处 `docker save`、在服务器上 `docker load`，再在私有 `docker.env` 中把 `PROXY_IMAGE` 改成导入的标签后 `up`。
+升级先记录旧镜像 ID，再拉取新镜像。拉取失败时不改配置、不停旧容器；新容器未能健康启动时恢复旧镜像 ID。成功后定向回收旧镜像，不清理其他项目的镜像；管理员自定义标签和仍被其他容器引用的镜像保留。数据迁移在新程序启动时进行，换回旧镜像不等于回到旧数据，需要回退时用升级前的备份。没有外网的服务器可在别处 `docker save`、在服务器上 `docker load`，再在私有 `docker.env` 中把 `PROXY_IMAGE` 改成导入的标签后 `up`。
 
-仅导入镜像、手工 Compose 管理时，使用 `deploy/compose.yml`（无 build）。在独立部署目录复制为 `compose.yml`，将初始化生成的 `docker.env` 复制为同目录 `.env`，确认 `PROXY_IMAGE` 为 `ghcr.io/sun168567/cc-desk-tunnel:X.Y.Z` 或已导入的标签；该配置不含 token / API key，但目录和文件仍保持私有。运行 `sudo docker compose up -d` / `ps` / `logs` / `stop`。调用备份等脚本时设置 `PROXY_DEPLOY_CONFIG=/部署目录/.env`、`PROXY_COMPOSE_FILE=/部署目录/compose.yml`，确保使用相同数据和项目。升级时改 `.env` 里的版本号，执行 `sudo docker compose pull` 和 `sudo docker compose up -d`。
+仅导入镜像、手工 Compose 管理时，使用 `deploy/compose.yml`（无 build）。在独立部署目录复制为 `compose.yml`，将初始化生成的 `docker.env` 复制为同目录 `.env`，确认 `PROXY_IMAGE` 为 `ghcr.io/dudukee/cc-desk-tunnel:X.Y.Z` 或已导入的标签；该配置不含 token / API key，但目录和文件仍保持私有。运行 `sudo docker compose up -d` / `ps` / `logs` / `stop`。调用备份等脚本时设置 `PROXY_DEPLOY_CONFIG=/部署目录/.env`、`PROXY_COMPOSE_FILE=/部署目录/compose.yml`，确保使用相同数据和项目。升级时改 `.env` 里的版本号，执行 `sudo docker compose pull` 和 `sudo docker compose up -d`。
 
 镜像构建后，`sudo bash deploy/test.sh` 可运行不调用模型的隔离部署回归；占用测试端口 19871..19874，创建临时数据并在结束时回收。不会改既有服务；测试数据被删除，不用来测试生产数据。`sudo bash deploy/test-image.sh` 用临时的本地镜像仓库走一遍拉取、拉取失败、替换容器和旧数据迁移；`bash deploy/test-scripts.sh` 不需要 Docker，用替身检查部署脚本的各种选择。三者都在 CI 里运行。
 

@@ -208,8 +208,8 @@ export type ServerOptions = {
   // How many native runs and terminals may be going at once, over all connections; by default what the
   // memory of this machine holds.
   maxRuns?: number;
-  // Following the published releases; absent, the service neither looks for nor installs newer versions.
-  updates?: Omit<UpdateOptions, 'clientDir'>;
+  // Following published releases for update notices; absent, no version checks are made.
+  updates?: UpdateOptions;
   // How long the runs of a computer go on after its last connection broke, for it to come back to. By default
   // five minutes with the real CLI and none in simulation.
   graceMs?: number;
@@ -271,10 +271,8 @@ export function createProxyServer(options: ServerOptions) {
   const releases = new ClientReleases(clientDir);
   const version = serviceVersion();
   const updates = options.updates
-    ? new ServiceUpdates(
-        // The next client of another version is offered the installer the moment it is here.
-        { ...options.updates, clientDir, installed: () => void releases.refresh() },
-        (state) => broadcast({ type: 'service.update', ...state }),
+    ? new ServiceUpdates(options.updates, (state) =>
+        broadcast({ type: 'service.update', ...state }),
       )
     : undefined;
   const throttle = new Throttle();
@@ -1574,16 +1572,11 @@ export function createProxyServer(options: ServerOptions) {
         await updates.check();
         return undefined;
       case 'service.update.install':
-        if (!updates) throw new DomainError('updates_unavailable', '此服务未启用版本跟踪。');
-        // The restart at the end would cut these off.
-        if (terminals.size || runs.size || mutations.size || login)
-          throw new DomainError('native_busy', '请先结束运行、终端或登录流程，再升级服务端。');
-        try {
-          updates.install(command.version);
-        } catch (error) {
-          throw new DomainError('update_unavailable', (error as Error).message);
-        }
-        return undefined;
+        // 保留旧客户端的命令入口，但不再向数据卷下载程序或安装依赖。
+        throw new DomainError(
+          'update_unavailable',
+          '服务端随镜像升级，请在服务器上执行 sudo cc-desk-tunnel upgrade。',
+        );
       case 'usage.query': {
         const titles = new Map(store.list().map((session) => [session.id, session.title]));
         send(peer, {
@@ -1665,11 +1658,6 @@ export function createProxyServer(options: ServerOptions) {
     }
     if (terminals.has(command.sessionId))
       throw new DomainError('native_busy', '这个会话在 ccdt 里开着，请先退出终端再操作它。');
-    if (
-      updates?.installing &&
-      (command.type === 'message.send' || command.type === 'session.compact')
-    )
-      throw new DomainError('service_upgrading', '服务端正在升级，重启完成后再发送。');
     switch (command.type) {
       case 'session.configure':
         broadcast({

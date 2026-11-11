@@ -8,30 +8,9 @@ if [ ! -r /data/config/service.env ] || [ ! -w /data/home ] || [ ! -w /data/stat
 fi
 [ "${1:-}" = server ] || exec "$@"
 
-# The service runs the program in the image unless a newer one was installed into the data directory from the
-# client. One that failed to start three times in a row is left aside.
-PROGRAM=/app
-STORE=/data/program
-IMAGE_VERSION="$(node -p "require('/app/apps/desktop/package.json').version")"
-VERSION="$(head -n 1 "$STORE/current" 2>/dev/null || true)"
-if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && -f "$STORE/$VERSION/apps/server/src/main.ts" \
-  && "$VERSION" != "$IMAGE_VERSION" \
-  && "$(printf '%s\n' "$IMAGE_VERSION" "$VERSION" | sort -V | tail -n 1)" = "$VERSION" ]]; then
-  ATTEMPTS="$(cat "$STORE/attempts" 2>/dev/null || echo 0)"
-  if [[ "$ATTEMPTS" =~ ^[0-2]$ ]]; then
-    echo "$((ATTEMPTS + 1))" > "$STORE/attempts"
-    PROGRAM="$STORE/$VERSION"
-  else
-    echo "Program $VERSION did not start; running $IMAGE_VERSION from the image." >&2
-  fi
-fi
-[ ! -x "$PROGRAM/cli/bin/claude" ] || PATH="$PROGRAM/cli/bin:$PATH"
-# A writable copy in the data volume so `claude update` and manage.sh claude survive recreation.
-if [ ! -x /data/cli/bin/claude ] && [ -x /opt/runtime/cli/bin/claude ]; then
-  rm -rf /data/cli
-  cp -a /opt/runtime/cli /data/cli
-fi
-[ ! -x /data/cli/bin/claude ] || PATH="/data/cli/bin:$PATH"
-echo "Starting program $(node -p "require('$PROGRAM/apps/desktop/package.json').version") from $PROGRAM"
-export PROXY_PROGRAM_DIR="$STORE" PROXY_RUNTIME_DIR=/opt/runtime
-exec node --env-file=/data/config/service.env "$PROGRAM/apps/server/src/main.ts"
+# 程序、CLI 和 SDK 只从镜像加载，旧数据卷中的 overlay、CLI 副本和 runtime pin 不参与启动。
+export PATH="/opt/runtime/node/bin:/opt/runtime/cli/bin:$PATH"
+export CLAUDE_PATH=/opt/runtime/cli/bin/claude
+VERSION="$(node -p "require('/app/apps/desktop/package.json').version")"
+echo "Starting program $VERSION from /app"
+exec node --env-file=/data/config/service.env /app/apps/server/src/main.ts
