@@ -1,148 +1,18 @@
-# 只打包 ccdt、服务端和镜像；main 发布正式版，开发分支仅保留构建产物。
 name: package-cli-server
 on:
   workflow_dispatch:
-    inputs:
-      publish:
-        description: Publish this version to GitHub Releases and GHCR (increment the version first)
-        type: boolean
-        default: false
-  push:
-    branches: [main, 'dev/**']
 permissions:
-  contents: read
-concurrency:
-  group: package-cli-server-${{ github.ref }}
-  cancel-in-progress: false
+  actions: read
+  contents: write
 jobs:
-  cli-windows:
-    runs-on: windows-2022
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - uses: actions/cache@v6
-        with:
-          path: |
-            .tools
-            apps/desktop/vendor
-          key: cli-windows-${{ hashFiles('package-lock.json', 'scripts/prepare-windows.ps1') }}
-      - run: npm ci
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
-      - run: npm run prepare:windows:package || (sleep 60 && npm run prepare:windows:package)
-        shell: bash
-      - run: npm run package:cli
-        shell: bash
-      - run: |
-          $folder = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\ccdt"
-          tar -xf (Get-Item artifacts/cli/*.zip).FullName -C $folder
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$folder\ccdt\install.ps1"
-          if ($LASTEXITCODE) { throw 'The install script failed.' }
-          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + $env:Path
-          ccdt --version
-          if ($LASTEXITCODE) { throw 'The installed ccdt did not start.' }
-        shell: pwsh
-      - uses: actions/upload-artifact@v7
-        with:
-          name: cli-windows-x64
-          path: artifacts/cli/*.zip
-          if-no-files-found: error
-          retention-days: 3
-  cli-posix:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: macos-15, name: cli-macos-arm64 }
-          - { runner: macos-15-intel, name: cli-macos-x64 }
-          - { runner: ubuntu-24.04, name: cli-linux-x64 }
-          - { runner: ubuntu-24.04-arm, name: cli-linux-arm64 }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
-      - run: npm run package:cli && tar -xzf artifacts/cli/*.tar.gz -C "$RUNNER_TEMP" && "$RUNNER_TEMP/ccdt/install.sh" && ~/.local/bin/ccdt --version
-        shell: bash
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.name }}
-          path: artifacts/cli/*.tar.gz
-          if-no-files-found: error
-          retention-days: 3
-  verify:
+  attach:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh xterm xvfb
-      - run: npm ci
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
-      - run: npm run check && npm run typecheck && npm run format:check && xvfb-run -a npm test && bash deploy/test-scripts.sh
-  server:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    outputs:
-      tag: ${{ steps.meta.outputs.tag }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - run: npm ci --include=dev --workspace=@cc-desk-tunnel/desktop --workspace=@cc-desk-tunnel/protocol
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
-      - id: meta
-        run: |
-          version="$(node -p "require('./apps/desktop/package.json').version")"
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
-          mkdir -p artifacts/server
-          node scripts/package-server.mjs "artifacts/server/cc-desk-tunnel-server-$version.tar.gz"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: server
-          path: artifacts/server/*.tar.gz
-          if-no-files-found: error
-          retention-days: 3
-  images:
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish)
-    needs: [cli-windows, cli-posix, server, verify]
-    uses: ./.github/workflows/images.yml
-    permissions:
-      contents: read
-      packages: write
-    with:
-      tag: ${{ needs.server.outputs.tag }}
-  # 发布的标签和文件不可覆盖；版本号变更后才生成下一次发布。
-  release:
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish)
-    needs: [cli-windows, cli-posix, server, images]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
       - uses: actions/download-artifact@v8
         with:
-          pattern: '{server,cli-*}'
+          run-id: '46611906092'
+          github-token: ${{ github.token }}
+          pattern: '{cli-windows-x64,cli-linux-x64,cli-linux-arm64,cli-macos-x64}'
           merge-multiple: true
           path: dist
       - env:
@@ -150,29 +20,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          version="$(node -p "require('./apps/desktop/package.json').version")"
-          tag="v$version"
-          mkdir -p release
-          mv dist/*.tar.gz dist/*.zip release/
-          cp deploy/install.sh deploy/install-ccdt.sh deploy/install-ccdt.ps1 release/
-          node scripts/release-manifest.mjs release --cli-server
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists; increment the version instead of replacing it." >&2
-            exit 1
-          fi
-          if existing_tag="$(gh api "repos/$GH_REPO/git/ref/tags/$tag" 2>&1)"; then
-            echo "Tag $tag already exists; increment the version instead of reusing it." >&2
-            exit 1
-          elif [[ "$existing_tag" != *"HTTP 404"* ]]; then
-            echo "$existing_tag" >&2
-            exit 1
-          fi
-          gh release create "$tag" --target "$GITHUB_SHA" --latest --title "ccdt + server $version" --notes-file - release/* <<EOF
-          个人 fork：ccdt 与服务端 ${version}，不含桌面安装包。
-
-          安装服务端：
-          sudo bash -c "\$(curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.sh)"
-
-          安装 ccdt：
-          curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install-ccdt.sh | sh
-          EOF
+          gh release download v0.3.24 -p SHA256SUMS -D dist
+          cd dist
+          for archive in ccdt-*; do
+            awk -v name="$archive" '$2 == name {print}' SHA256SUMS | sha256sum -c -
+            if ! gh release view v0.3.24 --json assets --jq '.assets[].name' | grep -Fx "$archive"; then
+              gh release upload v0.3.24 "$archive"
+            fi
+          done
