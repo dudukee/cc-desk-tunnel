@@ -28,6 +28,8 @@ export type UpdateOptions = {
   programDir?: string;
   runtimeDir?: string;
   clientDir: string;
+  // 关闭桌面安装包缓存时，不预下载或重试，并在启动时清理已有安装包。
+  cacheInstallers?: boolean;
   api?: string;
   // The program directory was switched: end the process so that the supervisor starts the new one.
   restart: () => void;
@@ -98,12 +100,14 @@ export class ServiceUpdates {
     // of an upgrade: the service is useful without it, and a client can also get it from the release page.
     void this.tidy().then(() => this.prepareInstaller());
   }
-  // Removes what earlier upgrades left behind, now that this program has started: the programs of other
-  // versions, which nothing starts any more, and downloads that never finished. Nothing else is touched.
+  // 启动时回收旧程序和未完成的安装包；关闭缓存时也删除已有桌面包，保留其他文件。
   private async tidy() {
     await this.clearPrograms().catch(() => undefined);
     for (const name of names(this.options.clientDir))
-      if (name.endsWith('.part'))
+      if (
+        /^CC-Desk-Tunnel-Setup-\d+\.\d+\.\d+-x64\.exe(?:\.part)?$/.test(name) &&
+        (this.options.cacheInstallers === false || name.endsWith('.part'))
+      )
         await rm(join(this.options.clientDir, name), { force: true }).catch(() => undefined);
   }
   // Every program in the store but the running one, whole or half unpacked, and the archives they came in.
@@ -122,7 +126,8 @@ export class ServiceUpdates {
   // Fetches the installer of this version unless it is here or already on its way; tried again later after a
   // failure. Called at start and whenever a client of another version signs in.
   prepareInstaller() {
-    if (this.fetching || this.stopped) return;
+    // 启动、版本不匹配和失败重试共用此入口，关闭缓存不影响版本查询和服务端升级。
+    if (this.options.cacheInstallers === false || this.fetching || this.stopped) return;
     clearTimeout(this.retry);
     this.fetching = this.release(`tags/v${this.version}`)
       .then((manifest) => this.installer(manifest))

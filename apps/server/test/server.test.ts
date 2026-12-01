@@ -1344,6 +1344,70 @@ test('the newest client installer is announced on sign-in and downloads only wit
   assert.equal(await download.text(), 'installer bytes');
 });
 
+test('disabled installer caching keeps version errors and update checks without fetching installers', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'cc-desk-tunnel-test-'));
+  const requests: string[] = [];
+  const page = createHttpServer((request, response) => {
+    requests.push(request.url!);
+    const base = `http://127.0.0.1:${(page.address() as AddressInfo).port}`;
+    if (request.url === '/repos/owner/name/releases/latest')
+      response.end(JSON.stringify({ assets: [{ name: 'release.json', url: `${base}/manifest` }] }));
+    else if (request.url === '/manifest')
+      response.end(JSON.stringify({ version: '99.0.0', files: [] }));
+    else response.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) => page.listen(0, '127.0.0.1', resolve));
+  mkdirSync(join(directory, 'client'));
+  writeFileSync(
+    join(directory, 'client', `CC-Desk-Tunnel-Setup-${serviceVersion()}-x64.exe`),
+    'cached',
+  );
+  const server = createProxyServer({
+    token,
+    dataDir: directory,
+    updates: {
+      repository: 'owner/name',
+      api: `http://127.0.0.1:${(page.address() as AddressInfo).port}`,
+      cacheInstallers: false,
+      restart: () => undefined,
+    },
+  });
+  const url = await server.listen(0);
+  const client = new Client(url);
+  const clients = [client];
+  t.after(async () => {
+    for (const client of clients) client.socket.terminate();
+    await server.close();
+    page.closeAllConnections();
+    page.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const ready = await client.open();
+  assert.ok(ready.type === 'ready' && ready.version === serviceVersion() && !ready.client);
+  const old = new Client(url);
+  clients.push(old);
+  const mismatch = await old.open(token, 9999);
+  assert.ok(mismatch.type === 'connection.error' && mismatch.code === 'version_mismatch');
+  assert.equal(mismatch.service, serviceVersion());
+  assert.equal(mismatch.client, undefined);
+  assert.equal(mismatch.preparing, undefined);
+  const response = await client.request({ type: 'service.update.check' });
+  assert.ok(response.type === 'response' && response.ok);
+  const update = await client.wait(
+    (message) => message.type === 'service.update' && message.latest === '99.0.0',
+  );
+  assert.ok(update.type === 'service.update' && update.state === 'manual');
+  assert.equal(
+    (
+      await fetch(`${url}/client/installer`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).status,
+    404,
+  );
+  assert.deepEqual(requests, ['/repos/owner/name/releases/latest', '/manifest']);
+});
+
 test('a project moves to another folder of its computer with all its sessions, and every window hears of each', async (t) => {
   const f = await fixture(t);
   const desk = await f.connect();

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs ccdt, the terminal client of CC Desk Tunnel, for the current user on macOS or Linux:
 #
-#   curl -fsSL https://github.com/sun168567/cc-desk-tunnel/releases/latest/download/install-ccdt.sh | sh
+#   curl -fsSL https://github.com/dudukee/cc-desk-tunnel/releases/latest/download/install-ccdt.sh | sh
 #
 # It downloads the package of the newest release for this system, checks it against the release's SHA256SUMS and puts
 # it in place with the install script the package carries. No root is needed. CCDT_VERSION=0.3.9 takes that release
@@ -15,7 +15,7 @@ for tag in "${LC_ALL:-}" "${LC_MESSAGES:-}" "${LANG:-}"; do
 done
 case "$locale" in zh* | ZH*) zh=1 ;; *) zh= ;; esac
 say() { if [ -n "$zh" ]; then printf '%s\n' "$1"; else printf '%s\n' "$2"; fi; }
-repository=sun168567/cc-desk-tunnel
+repository=dudukee/cc-desk-tunnel
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) system=mac-arm64 ;;
   Darwin-x86_64) system=mac-x64 ;;

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   existsSync,
@@ -20,7 +21,7 @@ import { ServiceUpdates, isNewer, serviceVersion } from '../src/updates.ts';
 import { zhOf } from './fixtures/zh.ts';
 
 // A stand-in for the GitHub releases API: one latest release with a manifest and an installer.
-async function feed(t: TestContext, version: string, runtime = 1) {
+async function feed(t: TestContext, version: string, runtime = 1, archive?: Buffer) {
   const installer = Buffer.from(`installer ${version}`);
   const name = `CC-Desk-Tunnel-Setup-${version}-x64.exe`;
   const manifest = {
@@ -34,6 +35,13 @@ async function feed(t: TestContext, version: string, runtime = 1) {
       },
     ],
   };
+  const archiveName = `cc-desk-tunnel-server-${version}.tar.gz`;
+  if (archive)
+    manifest.files.push({
+      name: archiveName,
+      size: archive.length,
+      sha256: createHash('sha256').update(archive).digest('hex'),
+    });
   const requests: { url: string; authorization?: string }[] = [];
   const server = createServer((request, response) => {
     requests.push({ url: request.url!, authorization: request.headers.authorization });
@@ -44,11 +52,13 @@ async function feed(t: TestContext, version: string, runtime = 1) {
           assets: [
             { name: 'release.json', url: `${base}/assets/1` },
             { name, url: `${base}/assets/2` },
+            ...(archive ? [{ name: archiveName, url: `${base}/assets/3` }] : []),
           ],
         }),
       );
     else if (request.url === '/assets/1') response.end(JSON.stringify(manifest));
     else if (request.url === '/assets/2') response.end(installer);
+    else if (request.url === '/assets/3' && archive) response.end(archive);
     else response.writeHead(404).end();
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -58,7 +68,14 @@ async function feed(t: TestContext, version: string, runtime = 1) {
     rmSync(directory, { recursive: true, force: true });
   });
   const states: ServiceUpdate[] = [];
-  const updates = (options: { runtimeLevel?: number; repository?: string } = {}) => {
+  const updates = (
+    options: {
+      runtimeLevel?: number;
+      repository?: string;
+      cacheInstallers?: boolean;
+      restart?: () => void;
+    } = {},
+  ) => {
     if (options.runtimeLevel) writeFileSync(join(directory, 'level'), `${options.runtimeLevel}\n`);
     return new ServiceUpdates(
       {
@@ -68,7 +85,9 @@ async function feed(t: TestContext, version: string, runtime = 1) {
         programDir: options.runtimeLevel ? join(directory, 'program') : undefined,
         runtimeDir: options.runtimeLevel ? directory : undefined,
         clientDir: join(directory, 'client'),
-        restart: () => undefined,
+        cacheInstallers: options.cacheInstallers,
+        restart: options.restart ?? (() => undefined),
+        download: options.cacheInstallers === false ? { retry: 10 } : undefined,
       },
       (state) => states.push(state),
     );
@@ -81,6 +100,104 @@ test('version comparison is numeric', () => {
   assert.equal(isNewer('1.0.0', '1.0.0'), false);
   assert.equal(isNewer('0.2.1', '0.2.10'), false);
 });
+
+test('disabled installer caching removes only installer files and still checks releases', async (t) => {
+  const f = await feed(t, '99.0.0');
+  const client = join(f.directory, 'client');
+  mkdirSync(client);
+  const stale = [f.name, 'CC-Desk-Tunnel-Setup-0.0.1-x64.exe.part'];
+  const kept = ['notes.txt', 'other.exe', 'other.part'];
+  for (const name of [...stale, ...kept]) writeFileSync(join(client, name), 'x');
+  const updates = f.updates({ cacheInstallers: false, runtimeLevel: 1 });
+  updates.start();
+  t.after(() => updates.stop());
+  for (let attempt = 0; stale.some((name) => existsSync(join(client, name))); attempt++) {
+    assert.ok(attempt < 200, 'cached installers were not removed');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  // 版本不匹配也调用同一入口；关闭缓存后不查询安装包发布页、不下载或安排重试。
+  updates.prepareInstaller();
+  await updates.check();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(updates.state.state, 'available');
+  assert.equal(updates.state.latest, '99.0.0');
+  assert.equal(updates.preparing, undefined);
+  assert.deepEqual(readdirSync(client).sort(), kept.sort());
+  assert.deepEqual(
+    f.requests.map(({ url }) => url),
+    ['/repos/owner/name/releases/latest', '/assets/1'],
+  );
+});
+
+test(
+  'a service upgrade installs and restarts without caching a desktop installer',
+  {
+    skip: process.platform === 'win32' && 'the deployed service uses POSIX tar and npm',
+  },
+  async (t) => {
+    const source = mkdtempSync(join(tmpdir(), 'cc-desk-tunnel-release-'));
+    t.after(() => rmSync(source, { recursive: true, force: true }));
+    const files = {
+      'package.json': { private: true, workspaces: ['apps/server', 'packages/protocol'] },
+      'apps/server/package.json': {
+        name: '@cc-desk-tunnel/server',
+        version: '0.0.0',
+        private: true,
+      },
+      'packages/protocol/package.json': {
+        name: '@cc-desk-tunnel/protocol',
+        version: '0.0.0',
+        private: true,
+      },
+    };
+    for (const [path, value] of Object.entries(files)) {
+      mkdirSync(join(source, path, '..'), { recursive: true });
+      writeFileSync(join(source, path), JSON.stringify(value));
+    }
+    mkdirSync(join(source, 'scripts'));
+    writeFileSync(
+      join(source, 'scripts/install-linux.sh'),
+      '# No additional CLI in this fixture.\n',
+    );
+    execFileSync(
+      'npm',
+      [
+        'install',
+        '--package-lock-only',
+        '--ignore-scripts',
+        '--offline',
+        '--no-audit',
+        '--no-fund',
+      ],
+      { cwd: source, stdio: 'pipe' },
+    );
+    const archive = execFileSync('tar', ['-czf', '-', '-C', source, '.']);
+    const f = await feed(t, '99.0.0', 1, archive);
+    let restarted = false;
+    const updates = f.updates({
+      cacheInstallers: false,
+      runtimeLevel: 1,
+      restart: () => {
+        restarted = true;
+      },
+    });
+    t.after(() => updates.stop());
+    await updates.check();
+    updates.install('99.0.0');
+    for (let attempt = 0; !restarted && updates.state.state !== 'failed'; attempt++) {
+      assert.ok(attempt < 1000, 'upgrade did not finish');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(updates.state.state, 'restarting', JSON.stringify(updates.state));
+    assert.equal(restarted, true);
+    assert.equal(readFileSync(join(f.directory, 'program/current'), 'utf8'), '99.0.0\n');
+    assert.ok(existsSync(join(f.directory, 'program/99.0.0/apps/server/package.json')));
+    assert.equal(existsSync(join(f.directory, 'program/99.0.0.tar.gz')), false);
+    assert.equal(existsSync(join(f.directory, 'client')), false);
+    assert.ok(f.requests.some(({ url }) => url === '/assets/3'));
+    assert.ok(f.requests.every(({ url }) => url !== '/assets/2'));
+  },
+);
 
 test('a newer release is installable only where the runtime is recent enough', async (t) => {
   const f = await feed(t, '99.0.0', 2);

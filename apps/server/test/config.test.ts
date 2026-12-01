@@ -85,3 +85,21 @@ test('native server fails before opening history storage when transport config i
     /TLS/,
   );
 });
+
+test('the fork follows its releases without caching installers, with an explicit opt-in', () => {
+  const { updates } = environmentConfig(native, '/state').options;
+  assert.equal(updates?.repository, 'dudukee/cc-desk-tunnel');
+  assert.equal(updates?.cacheInstallers, false);
+  for (const value of ['0', '1']) {
+    const { updates } = environmentConfig(
+      { ...native, PROXY_CACHE_INSTALLERS: value, PROXY_RELEASE_REPO: 'owner/fork' },
+      '/state',
+    ).options;
+    assert.equal(updates?.cacheInstallers, value === '1');
+    assert.equal(updates?.repository, 'owner/fork');
+  }
+  assert.equal(
+    environmentConfig({ ...native, PROXY_RELEASE_REPO: 'none' }, '/state').options.updates,
+    undefined,
+  );
+});

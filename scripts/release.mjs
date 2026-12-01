@@ -23,7 +23,14 @@ if (unknown.length)
   throw new Error(`Unknown argument ${unknown.join(' ')}. Use --dry-run, --prerelease, --publish.`);
 const gh = process.env.GH ?? 'gh';
 const run = (file, args, options = {}) =>
-  execFileSync(file, args, { cwd: root, encoding: 'utf8', windowsHide: true, ...options });
+  execFileSync(file, args, {
+    cwd: root,
+    encoding: 'utf8',
+    windowsHide: true,
+    // fork 同时保留 upstream remote；发布、查询和启动流水线必须始终指向自己的仓库。
+    env: { ...process.env, GH_REPO: 'dudukee/cc-desk-tunnel' },
+    ...options,
+  });
 const git = (...args) => run('git', args).trim();
 
 const version = JSON.parse(readFileSync(join(root, 'apps/desktop/package.json'), 'utf8')).version;
@@ -76,7 +83,7 @@ try {
 const alert = /^> \[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\n(?:>.*(?:\n|$))*/gm;
 const alerts = section.match(alert)?.map((block) => block.trim()) ?? [];
 const body = section.replace(alert, '').replace(/\n{3,}/g, '\n\n');
-const repository = 'https://github.com/sun168567/cc-desk-tunnel';
+const repository = 'https://github.com/dudukee/cc-desk-tunnel';
 const [
   installer,
   server,
@@ -122,7 +129,7 @@ const notes = [
   '```',
   '',
   '- **已在使用**：在图形客户端的“设置 → 关于与更新”里先升级服务端，再按提示升级客户端；图形客户端自带的 `ccdt` 随它升级；单独安装的 `ccdt` 运行 `ccdt upgrade`，服务端与它自己一起升级。',
-  `- **新部署服务端**：在服务器上用一条命令安装，见[快速开始](${repository}#快速开始)；镜像为 \`ghcr.io/sun168567/cc-desk-tunnel:${version}\`，${link('服务端程序包', server)}是安装和升级时下载的。`,
+  `- **新部署服务端**：在服务器上用一条命令安装，见[快速开始](${repository}#快速开始)；镜像为 \`ghcr.io/dudukee/cc-desk-tunnel:${version}\`，${link('服务端程序包', server)}是安装和升级时下载的。`,
   `- **校验**：${link('SHA256SUMS', 'SHA256SUMS')} · ${link('release.json', 'release.json')}。Windows 安装包没有代码签名，SmartScreen 与杀毒软件的提示见[说明](${repository}/blob/main/docs/troubleshooting.md#杀毒软件与-smartscreen)。`,
   '',
   '---',

@@ -28,6 +28,10 @@ export const releaseFiles = (version) => [
   'install-ccdt.ps1',
 ];
 
+// 独立发布包含所有平台的 ccdt、服务端和安装脚本，不依赖 Electron 桌面安装包。
+export const cliServerFiles = (version) =>
+  releaseFiles(version).filter((name) => !name.startsWith('CC-Desk-Tunnel-'));
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const protocol = Number(
     /PROTOCOL_VERSION = (\d+)/.exec(
@@ -39,7 +43,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const commit =
     process.env.GITHUB_SHA ??
     execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
-  const names = releaseFiles(version);
+  const names = process.argv.includes('--cli-server')
+    ? cliServerFiles(version)
+    : releaseFiles(version);
   const found = readdirSync(directory).sort();
   if (found.join() !== [...names].sort().join())
     throw new Error(`Expected ${names.join(', ')} in ${directory}; found ${found.join(', ')}.`);

@@ -367,6 +367,7 @@ export function createProxyServer(options: ServerOptions) {
   const authorized = (token: string) =>
     timingSafeEqual(expectedToken, createHash('sha256').update(token).digest());
   const clientDir = options.clientDir ?? join(options.dataDir, 'client');
+  const cacheInstallers = options.updates?.cacheInstallers !== false;
   const releases = new ClientReleases(clientDir);
   const version = serviceVersion();
   const updates: ServiceUpdates | undefined = options.updates
@@ -419,7 +420,7 @@ export function createProxyServer(options: ServerOptions) {
       response.end(JSON.stringify({ status: 'ok', protocolVersion: PROTOCOL_VERSION, adapter }));
     } else if (request.method === 'GET' && request.url === '/client/installer') {
       // The same secret as the WebSocket: only a signed-in client can fetch the installer.
-      const release = releases.current;
+      const release = cacheInstallers ? releases.current : null;
       const address = addressOf(request);
       if (throttle.blocked(address)) {
         response.writeHead(429, { 'Retry-After': throttle.blocked(address) }).end();
@@ -2080,7 +2081,7 @@ export function createProxyServer(options: ServerOptions) {
   }
 
   const installer = () =>
-    releases.current
+    cacheInstallers && releases.current
       ? (({ version, size, sha256 }) => ({ version, size, sha256 }))(releases.current)
       : undefined;
   // The first frame must authenticate; a desktop client also asks for its execution channel here.
@@ -2573,7 +2574,7 @@ export function createProxyServer(options: ServerOptions) {
       address: string,
       context?: { browser?: string; origin: string; proxied?: boolean },
     ) => {
-      void releases.refresh();
+      if (cacheInstallers) void releases.refresh();
       const peer: Peer = {
         socket,
         id: randomUUID(),
@@ -2775,7 +2776,7 @@ export function createProxyServer(options: ServerOptions) {
   return {
     store,
     async listen(port = 8787): Promise<string> {
-      await releases.refresh();
+      if (cacheInstallers) await releases.refresh();
       await files?.start();
       updates?.start();
       plugins.start();

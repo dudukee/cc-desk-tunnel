@@ -8,15 +8,15 @@
 
 Claude Code on your own server, working on every computer you own.
 
-[![最新版本](https://img.shields.io/github/v/release/sun168567/cc-desk-tunnel?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=2ea44f)](https://github.com/sun168567/cc-desk-tunnel/releases/latest)
-[![下载量](https://img.shields.io/github/downloads/sun168567/cc-desk-tunnel/total?label=%E4%B8%8B%E8%BD%BD)](https://github.com/sun168567/cc-desk-tunnel/releases)
+[![最新版本](https://img.shields.io/github/v/release/dudukee/cc-desk-tunnel?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=2ea44f)](https://github.com/dudukee/cc-desk-tunnel/releases/latest)
+[![下载量](https://img.shields.io/github/downloads/dudukee/cc-desk-tunnel/total?label=%E4%B8%8B%E8%BD%BD)](https://github.com/dudukee/cc-desk-tunnel/releases)
 [![客户端](https://img.shields.io/badge/%E5%AE%A2%E6%88%B7%E7%AB%AF-Windows%20%7C%20macOS%20%7C%20Linux-0078d4)](#2-安装客户端)
 [![服务端](https://img.shields.io/badge/%E6%9C%8D%E5%8A%A1%E7%AB%AF-Linux%20%2B%20Docker-f0883e)](#1-部署服务端)
 [![许可](https://img.shields.io/github/license/sun168567/cc-desk-tunnel?label=%E8%AE%B8%E5%8F%AF)](LICENSE)
 
 **简体中文** · [English](README.en.md)
 
-[📥 下载](https://github.com/sun168567/cc-desk-tunnel/releases/latest) ·
+[📥 下载](https://github.com/dudukee/cc-desk-tunnel/releases/latest) ·
 [🚀 快速开始](#快速开始) ·
 [🖼️ 界面预览](#界面预览) ·
 [🔒 安全须知](#安全须知) ·
@@ -126,7 +126,7 @@ Claude Code（简称 CC）运行在你自己的 Linux 服务器上，会话、�
 在服务器上执行：
 
 ```sh
-sudo bash -c "$(curl -fsSL https://github.com/sun168567/cc-desk-tunnel/releases/latest/download/install.sh)"
+sudo bash -c "$(curl -fsSL https://github.com/dudukee/cc-desk-tunnel/releases/latest/download/install.sh)"
 ```
 
 一路回车即可。装完会打印客户端要填的**服务地址、证书指纹、服务凭据**，以及要在防火墙放行的端口（默认 TCP 8787，只有这一个）。以后在客户端的“设置 → 关于与更新”里就能升级服务端，一般不用再登录服务器。
@@ -136,7 +136,7 @@ sudo bash -c "$(curl -fsSL https://github.com/sun168567/cc-desk-tunnel/releases/
 
 1. 检查 Docker、Docker Compose 等依赖。缺少时只告诉你安装命令，不替你安装系统软件。
 2. 从发布页下载最新的服务端程序包并校验，解压到 `/opt/cc-desk-tunnel`。
-3. 询问公网地址、证书方式、端口和数据目录（都有默认值），拉取这个版本的镜像并启动。镜像预先构建在 `ghcr.io/sun168567/cc-desk-tunnel`（x86_64 和 arm64 自动选择）；连不上 ghcr.io 时改为在服务器上构建，首次要多等几分钟。
+3. 询问公网地址、证书方式、端口和数据目录（都有默认值），拉取这个版本的镜像并启动。镜像预先构建在 `ghcr.io/dudukee/cc-desk-tunnel`（x86_64 和 arm64 自动选择）；连不上 ghcr.io 时改为在服务器上构建，首次要多等几分钟。
 4. 打印客户端要填的三项信息和要放行的端口。脚本不修改防火墙、nginx 或 SSH 配置。
 
 日常管理用 `cc-desk-tunnel` 命令，在任何目录下都能运行：
@@ -158,7 +158,7 @@ sudo cc-desk-tunnel help      # 全部命令：更换凭据、备份恢复、证
 
 | | 适合 | 获取 |
 | --- | --- | --- |
-| 🖥️ **图形客户端** | 按项目管理各台电脑上的会话，过程折叠成摘要 | [最新发布页](https://github.com/sun168567/cc-desk-tunnel/releases/latest)开头的表格：Windows `.exe`；macOS Apple 芯片或 Intel 的 `.dmg`、Linux `.deb`（实验性，见 [macOS](docs/macos.md) · [Linux](docs/linux.md)） |
+| 🖥️ **图形客户端** | 按项目管理各台电脑上的会话，过程折叠成摘要 | [最新发布页](https://github.com/dudukee/cc-desk-tunnel/releases/latest)开头的表格：Windows `.exe`；macOS Apple 芯片或 Intel 的 `.dmg`、Linux `.deb`（实验性，见 [macOS](docs/macos.md) · [Linux](docs/linux.md)） |
 | ⌨️ **终端客户端** | 即 `ccdt`：在自己的终端里用原版 Claude Code；也适合没有图形界面的机器 | 图形客户端已自带；只用终端时，单独安装用下面的命令 |
 
 Windows 安装包自带 PowerShell 7、OpenSSH 和 `ccdt`，不用另装任何东西；启动后填入上一步的三项信息并连接。
@@ -172,12 +172,12 @@ Windows 安装包自带 PowerShell 7、OpenSSH 和 `ccdt`，不用另装任何�
 
 ```powershell
 # Windows（PowerShell）
-irm https://github.com/sun168567/cc-desk-tunnel/releases/latest/download/install-ccdt.ps1 | iex
+irm https://github.com/dudukee/cc-desk-tunnel/releases/latest/download/install-ccdt.ps1 | iex
 ```
 
 ```sh
 # macOS、Linux（实验性）
-curl -fsSL https://github.com/sun168567/cc-desk-tunnel/releases/latest/download/install-ccdt.sh | sh
+curl -fsSL https://github.com/dudukee/cc-desk-tunnel/releases/latest/download/install-ccdt.sh | sh
 ```
 
 脚本安装最新正式版并按 `SHA256SUMS` 校验；服务端不是最新版时，指定与它相同的版本，见[终端客户端](docs/cli.md#安装)。

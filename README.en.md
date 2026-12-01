@@ -8,15 +8,15 @@
 
 一台服务器上的 Claude Code，做你所有电脑共同的大脑
 
-[![Latest release](https://img.shields.io/github/v/release/sun168567/cc-desk-tunnel?label=release&color=2ea44f)](https://github.com/sun168567/cc-desk-tunnel/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/sun168567/cc-desk-tunnel/total?label=downloads)](https://github.com/sun168567/cc-desk-tunnel/releases)
+[![Latest release](https://img.shields.io/github/v/release/dudukee/cc-desk-tunnel?label=release&color=2ea44f)](https://github.com/dudukee/cc-desk-tunnel/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/dudukee/cc-desk-tunnel/total?label=downloads)](https://github.com/dudukee/cc-desk-tunnel/releases)
 [![Clients](https://img.shields.io/badge/clients-Windows%20%7C%20macOS%20%7C%20Linux-0078d4)](#2-install-a-client)
 [![Server](https://img.shields.io/badge/server-Linux%20%2B%20Docker-f0883e)](#1-deploy-the-service)
 [![License](https://img.shields.io/github/license/sun168567/cc-desk-tunnel)](LICENSE)
 
 [简体中文](README.md) · **English**
 
-[📥 Download](https://github.com/sun168567/cc-desk-tunnel/releases/latest) ·
+[📥 Download](https://github.com/dudukee/cc-desk-tunnel/releases/latest) ·
 [🚀 Quick start](#quick-start) ·
 [🖼️ Screenshots](#screenshots) ·
 [🔒 Security](#security) ·
@@ -126,7 +126,7 @@ This repository publishes all of its own client, server, build and deployment so
 On the server:
 
 ```sh
-sudo env CC_DESK_TUNNEL_LANG=en bash -c "$(curl -fsSL https://github.com/sun168567/cc-desk-tunnel/releases/latest/download/install.sh)"
+sudo env CC_DESK_TUNNEL_LANG=en bash -c "$(curl -fsSL https://github.com/dudukee/cc-desk-tunnel/releases/latest/download/install.sh)"
 ```
 
 `CC_DESK_TUNNEL_LANG=en` has the script, and the `cc-desk-tunnel` command it leaves, speak English (Chinese without it); later commands keep it. Press Enter through the questions. At the end it prints what the client needs — **service address, certificate fingerprint, service token** — and the port to open in the firewall (TCP 8787 by default, the only one). From then on, the client's Settings → About and updates upgrades the service too, so you rarely need the server again.
@@ -136,7 +136,7 @@ sudo env CC_DESK_TUNNEL_LANG=en bash -c "$(curl -fsSL https://github.com/sun1685
 
 1. Checks for Docker, Docker Compose and a few tools. If something is missing it tells you the command to install it; it does not install system software itself.
 2. Downloads the newest server archive from the releases, verifies it and unpacks it to `/opt/cc-desk-tunnel`.
-3. Asks for the public address, certificate mode, ports and data directory (all with defaults), then pulls the image of that version and starts it. The image is prebuilt at `ghcr.io/sun168567/cc-desk-tunnel` (x86_64 or arm64 as needed); if the server cannot reach ghcr.io, it is built on the server, which takes a few minutes more the first time.
+3. Asks for the public address, certificate mode, ports and data directory (all with defaults), then pulls the image of that version and starts it. The image is prebuilt at `ghcr.io/dudukee/cc-desk-tunnel` (x86_64 or arm64 as needed); if the server cannot reach ghcr.io, it is built on the server, which takes a few minutes more the first time.
 4. Prints the three values for the client and the port to open. The script does not touch the firewall, nginx or SSH.
 
 Manage the service with the `cc-desk-tunnel` command, from any directory:
@@ -158,7 +158,7 @@ Install either client or both. Each must be the **same version** as the service.
 
 | | Good for | Get it |
 | --- | --- | --- |
-| 🖥️ **Desktop client** | Managing sessions on all your computers by project, the process folded into summaries | The table at the top of the [latest release](https://github.com/sun168567/cc-desk-tunnel/releases/latest): Windows `.exe`; macOS Apple silicon or Intel `.dmg` and Linux `.deb` (experimental, see [macOS](docs/macos.md) · [Linux](docs/linux.md), in Chinese) |
+| 🖥️ **Desktop client** | Managing sessions on all your computers by project, the process folded into summaries | The table at the top of the [latest release](https://github.com/dudukee/cc-desk-tunnel/releases/latest): Windows `.exe`; macOS Apple silicon or Intel `.dmg` and Linux `.deb` (experimental, see [macOS](docs/macos.md) · [Linux](docs/linux.md), in Chinese) |
 | ⌨️ **Terminal client** | `ccdt`: the official Claude Code in your own terminal; also machines without a desktop | Included with the desktop client; to use only the terminal, install it on its own with the commands below |
 
 The Windows installer bundles PowerShell 7, OpenSSH and `ccdt`; nothing else is needed. Start it, enter the three values from step 1 and connect.
@@ -170,12 +170,12 @@ To install `ccdt` on its own (for the current user, no administrator rights need
 
 ```powershell
 # Windows (PowerShell)
-irm https://github.com/sun168567/cc-desk-tunnel/releases/latest/download/install-ccdt.ps1 | iex
+irm https://github.com/dudukee/cc-desk-tunnel/releases/latest/download/install-ccdt.ps1 | iex
 ```
 
 ```sh
 # macOS, Linux (experimental)
-curl -fsSL https://github.com/sun168567/cc-desk-tunnel/releases/latest/download/install-ccdt.sh | sh
+curl -fsSL https://github.com/dudukee/cc-desk-tunnel/releases/latest/download/install-ccdt.sh | sh
 ```
 
 The script installs the newest release and checks it against `SHA256SUMS`; if the service is not on the newest release, install the same version as the service, see [Terminal client](docs/cli.md#安装) (in Chinese).

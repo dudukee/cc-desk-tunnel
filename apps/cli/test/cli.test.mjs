@@ -23,7 +23,7 @@ import { proxyFor } from '../src/connection.mjs';
 import { RESTORE, relay } from '../src/terminal.mjs';
 import { readKeys } from '../src/keys.mjs';
 import { fit } from '../src/picker.mjs';
-import { packageName } from '../src/runtime.mjs';
+import { packageName, releasePage } from '../src/runtime.mjs';
 import { protect, reveal, revealLater } from '../src/secret.mjs';
 import { choices, entries, parse, save, shown } from '../src/settings.mjs';
 import { download, install } from '../src/upgrade.mjs';
@@ -427,6 +427,10 @@ test('each system has the ccdt package of its own name on the release page', () 
 });
 
 test("a downloaded package is used only when it matches the release's checksum", async () => {
+  assert.equal(
+    releasePage('0.3.23'),
+    'https://github.com/dudukee/cc-desk-tunnel/releases/tag/v0.3.23',
+  );
   const body = Buffer.from('package');
   const name = 'ccdt-0.3.9-linux-x64.tar.gz';
   const sum = createHash('sha256').update(body).digest('hex');
@@ -447,7 +451,10 @@ test("a downloaded package is used only when it matches the release's checksum",
   });
   assert.equal(fetched.name, name);
   assert.deepEqual(fetched.body, body);
-  assert.match(asked[0], /\/releases\/download\/v0\.3\.9\/SHA256SUMS$/);
+  assert.equal(
+    asked[0],
+    'https://github.com/dudukee/cc-desk-tunnel/releases/download/v0.3.9/SHA256SUMS',
+  );
   await assert.rejects(
     download('0.3.9', { system: 'linux-x64', get: release(`${sum}  ${name}\n`, 'tampered') }),
     /校验不符/,

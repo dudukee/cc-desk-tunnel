@@ -31,6 +31,14 @@ Windows 上的 shell 命令与脚本使用 `pwsh.exe`（PowerShell 7）。终端
 
 ## 发布
 
+本 fork 的常用发布入口是 `package-cli-server`：推送 `dev/**` 只构建并验证，产物保留 3 天；推送 `main` 则在验证通过后自动发布 GitHub Release 和 GHCR 镜像。手动运行默认只验证，勾选 `publish` 才发布。每次发布前更新 `apps/desktop/package.json`、锁文件内的对应版本号和变更记录；已有 Release 或 Git 标签不复用、不覆盖。
+
+该流程只打服务端和 `ccdt`，不打 Electron 桌面安装包。保留 Windows x64、macOS arm64/x64、Linux x64/arm64 的 `ccdt`，镜像保留 amd64/arm64。发布附带 `release.json`、`SHA256SUMS` 和三个安装脚本；`--cli-server` 清单模式供服务端版本检查和升级使用，不依赖桌面包。
+
+安装与升级统一使用 `dudukee/cc-desk-tunnel` 的 Release，服务器可重复执行部署手册中的 curl 安装命令升级。跟进上游时保留 `PROXY_CACHE_INSTALLERS` 的配置、下载入口拦截、历史包清理和回归测试，避免升级回上游原版后丢失缓存控制。
+
+以下是可选的完整桌面发布流程；同一版本只选择一种发布流程，避免标签冲突。
+
 带来新功能的版本，发布前在客户端的帮助里写好用法。新功能，尤其是入口不好找的，不只写一段文字：配一张界面示意图（`apps/desktop/src/HelpFigures.tsx`，用窗口自己的组件和样式画），再给直达的按钮（打开对应设置，或直接做这件事）或可以直接试的提示词，界面上相应的地方放一个通往这一段的 ?。帮助的结构（文章、段落的顺序、图、链接到哪里）只写一份，在 `apps/desktop/src/help-content.ts`；各语言的文字在 `packages/i18n/src/locales/<语言>/help.json`，每一段按它的名字（标题按 `id`）对应。整篇新文章或旧文章里新加的段落标上 `since: '<版本>'`，段落再标 `news: true`，并在各语言的 `news.<段落名>` 里写一句是什么功能。帮助里的“新”标记和“这一版新增”页都由这些标记生成，到下一版自动消失；发布脚本发现这一版没有标记时会提醒；上次发布以来改过的界面文件若带有通往帮助的“?”，也会列出它们指向的文章，供核对文字是否还对。文章上方的 `Sources` 注释写着事实来自 Claude Code 官方文档的哪几页，Claude Code 的行为变了时据此复核。
 
 版本号以 `apps/desktop/package.json` 为准，两端共用；[变更记录](../CHANGELOG.md)里要有同名的一节，按该文件开头说明的结构书写（一句概括，然后是新增功能、优化改进、问题修复、升级说明）。发布脚本把这一节放进固定的发布说明模板：项目简介、本版变化、下载与升级，因此每一版的发布页读起来是同一个样子。
@@ -41,7 +49,7 @@ Windows 上的 shell 命令与脚本使用 `pwsh.exe`（PowerShell 7）。终端
 
 发布的文件只来自 GitHub 的机器：谁来发布、在哪台电脑上发布，得到的都是同一提交按同一流程构建的文件，构建记录留在该次运行里。
 
-服务端镜像也在这一步发布，不需要另外操作：`package` 调用 `images.yml`，在 GitHub 的 x86_64 和 arm64 机器上各自构建、跑完部署测试（`deploy/test.sh`、`deploy/test-image.sh`）后推送，合成一个双架构标签 `ghcr.io/sun168567/cc-desk-tunnel:X.Y.Z`。镜像没有打出或测试没过，草稿同样不会挂上文件。已经存在的版本标签不会被覆盖：重跑时只核对它属于同一提交。正式发布（或把预发布转正）后，`image-latest.yml` 把 `latest` 指向 GitHub 显示为 Latest 的版本；部署脚本只按版本号拉取，不依赖 `latest`。
+服务端镜像也在这一步发布，不需要另外操作：`package` 调用 `images.yml`，在 GitHub 的 x86_64 和 arm64 机器上各自构建、跑完部署测试（`deploy/test.sh`、`deploy/test-image.sh`）后推送，合成一个双架构标签 `ghcr.io/dudukee/cc-desk-tunnel:X.Y.Z`。镜像没有打出或测试没过，草稿同样不会挂上文件。已经存在的版本标签不会被覆盖：重跑时只核对它属于同一提交。正式发布（或把预发布转正）后，`image-latest.yml` 把 `latest` 指向 GitHub 显示为 Latest 的版本；部署脚本只按版本号拉取，不依赖 `latest`。
 
 GHCR 上的包已设为公开，部署时不需要登录；`images` 推送后会匿名检查一次，万一哪天变成私有会在这里失败。手动运行 `images` 时，标签留空只构建和测试，填 `verify-名称` 会推送一个测试用的镜像，不影响正式版本。
 
